@@ -8,8 +8,8 @@ enum class WidgetType(val id: String, val titleAr: String, val titleEn: String, 
     ANALOG_CLOCK("analog_clock", "ساعة عقارب (رقاص)", "Analog Clock Face", "WatchLater"),
     PRAYER_TIMES("prayer_times", "مواقيت الصلاة وموعد الأذان", "Prayer Times Gadget", "Mosque"),
     ISLAMIC_CALENDAR_CARD("islamic_calendar_card", "التقويم الهجري ومواقيت الصلاة", "Hijri Calendar & Salah Card", "CalendarToday"),
-    WEATHER_TEMP("weather_temp", "ويدجت الحرارة والطقس", "Weather & Temperature", "WbSunny"),
-    QURAN_AUDIO("quran_audio", "ويدجت القرآن الكريم الصوتي", "Holy Quran Audio Widget", "VolumeUp"),
+    TV_QURAN_PLAYER("tv_quran_player", "مشغل القرآن tvQuran", "tvQuran Player Widget", "VolumeUp"),
+    WEATHER_FORECAST_PRO("weather_forecast_pro", "الطقس والتوقعات اليومية", "Daily Weather Forecast", "WbSunny"),
     DAILY_QURAN_AYAH("daily_quran_ayah", "آية قرآنية يومية (كل يوم آية)", "Daily Quran Ayah", "MenuBook"),
     TODAY_IN_HISTORY("today_in_history", "حدث اليوم (تاريخ وإسلاميات)", "Today in History", "History"),
     APP_SHORTCUTS("app_shortcuts", "إختصارات التطبيقات", "App Shortcuts Bar", "Apps"),
@@ -56,6 +56,8 @@ data class WidgetConfig(
     val customPrimaryColor: Long? = null,
     val customSecondaryColor: Long? = null,
     val customTextColor: Long? = null,
+    val customBackgroundUri: String? = null,
+    val backgroundDimLevel: Float = 0.35f,
     val cornerRadiusDp: Int = 22,
     val size: WidgetSize = WidgetSize.MEDIUM_4x2,
     val showDate: Boolean = true,
@@ -73,8 +75,8 @@ data class WidgetConfig(
     val cityLatitude: Double = 35.6976,
     val cityLongitude: Double = -0.6337,
     val cityTimeZone: Double = 1.0,
-    val temperatureCelsius: Int = 24,
-    val weatherCondition: String = "مشمس ومعتدل",
+    val temperatureCelsius: Int = 17,
+    val weatherCondition: String = "غائم غالباً",
     val analogStyle: String = "ALG_DARK", // "ALG_DARK", "MINIMAL_WHITE", "NEON_CYBER", "CLASSIC_GOLD"
     val hijriDayOffset: Int = 0,
     val quranSurahName: String = "سورة الفاتحة",
@@ -108,6 +110,8 @@ data class WidgetConfig(
         if (customPrimaryColor != null) json.put("customPrimaryColor", customPrimaryColor)
         if (customSecondaryColor != null) json.put("customSecondaryColor", customSecondaryColor)
         if (customTextColor != null) json.put("customTextColor", customTextColor)
+        if (!customBackgroundUri.isNullOrBlank()) json.put("customBackgroundUri", customBackgroundUri)
+        json.put("backgroundDimLevel", backgroundDimLevel.toDouble())
         json.put("cornerRadiusDp", cornerRadiusDp)
         json.put("size", size.name)
         json.put("showDate", showDate)
@@ -147,7 +151,11 @@ data class WidgetConfig(
             return try {
                 val json = JSONObject(jsonStr)
                 val typeId = json.optString("type", WidgetType.DIGITAL_CLOCK.id)
-                val type = WidgetType.values().find { it.id == typeId || it.name == typeId } ?: WidgetType.DIGITAL_CLOCK
+                val type = when (typeId.lowercase()) {
+                    "weather_temp" -> WidgetType.WEATHER_FORECAST_PRO
+                    "quran_audio" -> WidgetType.TV_QURAN_PLAYER
+                    else -> WidgetType.values().find { it.id == typeId || it.name == typeId } ?: WidgetType.DIGITAL_CLOCK
+                }
 
                 val themeId = json.optString("theme", WidgetTheme.CYBER_NEON.id)
                 val theme = WidgetTheme.values().find { it.id == themeId || it.name == themeId } ?: WidgetTheme.CYBER_NEON
@@ -168,6 +176,8 @@ data class WidgetConfig(
                     customPrimaryColor = if (json.has("customPrimaryColor")) json.getLong("customPrimaryColor") else null,
                     customSecondaryColor = if (json.has("customSecondaryColor")) json.getLong("customSecondaryColor") else null,
                     customTextColor = if (json.has("customTextColor")) json.getLong("customTextColor") else null,
+                    customBackgroundUri = json.optString("customBackgroundUri", "").ifEmpty { null },
+                    backgroundDimLevel = json.optDouble("backgroundDimLevel", 0.35).toFloat(),
                     cornerRadiusDp = json.optInt("cornerRadiusDp", 22),
                     size = size,
                     showDate = json.optBoolean("showDate", true),

@@ -733,9 +733,9 @@ fun WidgetEditorScreen(
                                 }
                             }
 
-                            WidgetType.WEATHER_TEMP -> {
+                            WidgetType.WEATHER_FORECAST_PRO -> {
                                 item {
-                                    EditorCard(title = "إعدادات الطقس والحرارة") {
+                                    EditorCard(title = "إعدادات الطقس والتوقعات اليومية") {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             OutlinedTextField(
                                                 value = editingConfig.cityName,
@@ -805,12 +805,12 @@ fun WidgetEditorScreen(
                                 }
                             }
 
-                            WidgetType.QURAN_AUDIO -> {
+                            WidgetType.TV_QURAN_PLAYER -> {
                                 item {
                                     val context = androidx.compose.ui.platform.LocalContext.current
                                     val isAudioPlaying by com.example.audio.AudioPlaybackManager.isPlaying.collectAsState()
 
-                                    EditorCard(title = "إعدادات ويدجت القرآن الكريم بصوت") {
+                                    EditorCard(title = "إعدادات مشغل القرآن tvQuran") {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Text(
                                                 text = "اختر السورة / الآية:",

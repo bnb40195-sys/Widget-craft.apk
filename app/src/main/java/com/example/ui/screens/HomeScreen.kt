@@ -335,6 +335,17 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("تعديل في المحرر", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
+
+                        Button(
+                            onClick = { viewModel.navigateTo(AppScreen.AiImageWidgetStudio) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("توليد بالذكاء", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -962,8 +973,19 @@ fun HomeScreen(
                 )
 
                 DrawerNavigationTile(
+                    title = "توليد ويدجت بالذكاء الاصطناعي ✨",
+                    subtitle = "توليد بالصور أو بالوصف وتشغيل مباشر",
+                    icon = Icons.Default.AutoAwesome,
+                    tint = Color(0xFFA855F7),
+                    onClick = {
+                        showTopBarWindow = false
+                        viewModel.navigateTo(AppScreen.AiImageWidgetStudio)
+                    }
+                )
+
+                DrawerNavigationTile(
                     title = "مركز تنزيل الملفات والفيديوهات 📥",
-                    subtitle = "تنزيل من الروابط بكافة الجودات",
+                    subtitle = "تنزيل تلقائي داخل التطبيق بجميع الجودات",
                     icon = Icons.Default.Download,
                     tint = Color(0xFF2563EB),
                     onClick = {
@@ -985,7 +1007,7 @@ fun HomeScreen(
 
                 DrawerNavigationTile(
                     title = "التنبيهات ⏰",
-                    subtitle = "منبهات وتذكيرات مخصصة",
+                    subtitle = "تخصيص الأيام، أوقات الصلاة، السحور والصيام",
                     icon = Icons.Default.Alarm,
                     tint = Color(0xFFEAB308),
                     onClick = {
@@ -1017,8 +1039,8 @@ fun HomeScreen(
                 )
 
                 DrawerNavigationTile(
-                    title = "خزنة التطبيقات المخفية 🔒",
-                    subtitle = "حماية الخصوصية برمز مرور محلي",
+                    title = "الخزنة السرية 🔒",
+                    subtitle = "تطبيقات، ملفات، صور وفيديوهات محمية برمز PIN",
                     icon = Icons.Default.Lock,
                     tint = Color(0xFFF43F5E),
                     onClick = {

@@ -209,15 +209,27 @@ class ExampleRobolectricTest {
         assertEquals(1, result.hijriDayOffset)
 
         val quranWidget = WidgetConfig(
-            name = "القرآن بصوت",
-            type = WidgetType.QURAN_AUDIO,
+            name = "مشغل tvQuran",
+            type = WidgetType.TV_QURAN_PLAYER,
             quranSurahName = "سورة الملك",
             quranReciterName = "مشاري راشد العفاسي"
         )
         val quranJson = quranWidget.toJsonString()
         val quranParsed = WidgetConfig.fromJsonString(quranJson)
         assertTrue(quranParsed.isSuccess)
+        assertEquals(WidgetType.TV_QURAN_PLAYER, quranParsed.getOrThrow().type)
         assertEquals("سورة الملك", quranParsed.getOrThrow().quranSurahName)
+
+        val weatherWidget = WidgetConfig(
+            name = "الطقس اليومي",
+            type = WidgetType.WEATHER_FORECAST_PRO,
+            temperatureCelsius = 17,
+            weatherCondition = "غائم غالباً"
+        )
+        val weatherParsed = WidgetConfig.fromJsonString(weatherWidget.toJsonString())
+        assertTrue(weatherParsed.isSuccess)
+        assertEquals(WidgetType.WEATHER_FORECAST_PRO, weatherParsed.getOrThrow().type)
+        assertEquals(17, weatherParsed.getOrThrow().temperatureCelsius)
     }
 
     @Test

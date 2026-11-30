@@ -80,7 +80,7 @@ object OnlineWidgetsCatalog {
                 id = "online_ai_cyber_pulse",
                 name = "رادار نيون بالذكاء الاصطناعي",
                 tagline = "طقس وحرارة مطابقة ذكياً",
-                type = WidgetType.WEATHER_TEMP,
+                type = WidgetType.WEATHER_FORECAST_PRO,
                 theme = WidgetTheme.CYBER_NEON,
                 cornerRadiusDp = 24,
                 size = WidgetSize.MEDIUM_4x2,
@@ -166,7 +166,7 @@ object OnlineWidgetsCatalog {
                 id = "online_widgetopia_moon",
                 name = "أطوار القمر والطقس (Widgetopia)",
                 tagline = "سماء ليلية فلكية ودرجة الحرارة",
-                type = WidgetType.WEATHER_TEMP,
+                type = WidgetType.WEATHER_FORECAST_PRO,
                 theme = WidgetTheme.COSMIC_VIOLET,
                 cornerRadiusDp = 22,
                 size = WidgetSize.MEDIUM_4x2,
@@ -304,7 +304,7 @@ object OnlineWidgetsCatalog {
                 id = "online_widgetopia_sunset",
                 name = "حرارة شفق الغروب (Widgetopia)",
                 tagline = "تدرج دافئ لحالة الطقس ودرجة الحرارة",
-                type = WidgetType.WEATHER_TEMP,
+                type = WidgetType.WEATHER_FORECAST_PRO,
                 theme = WidgetTheme.SUNSET_BLAZE,
                 cornerRadiusDp = 22,
                 size = WidgetSize.MEDIUM_4x2,
@@ -361,7 +361,7 @@ object OnlineWidgetsCatalog {
                 id = "online_quran_audio",
                 name = "ويدجت القرآن الكريم الصوتي",
                 tagline = "سورة الفاتحة بصوت الشيخ العفاسي",
-                type = WidgetType.QURAN_AUDIO,
+                type = WidgetType.TV_QURAN_PLAYER,
                 theme = WidgetTheme.EMERALD_MINT,
                 cornerRadiusDp = 26,
                 size = WidgetSize.MEDIUM_4x2,
@@ -442,7 +442,7 @@ object OnlineWidgetsCatalog {
                 id = "online_weather_temp",
                 name = "حرارة وطقس اليوم",
                 tagline = "درجة الحرارة وحالة الجو المحلية",
-                type = WidgetType.WEATHER_TEMP,
+                type = WidgetType.WEATHER_FORECAST_PRO,
                 theme = WidgetTheme.FROSTED_GLASS,
                 cornerRadiusDp = 22,
                 size = WidgetSize.MEDIUM_4x2,
@@ -514,7 +514,7 @@ object OnlineWidgetsCatalog {
                 Quint(
                     "أطوار القمر والفلك (Widgetopia)",
                     "سماء ليلية فلكية وطقس صافٍ مفلتر من Widgetopia",
-                    WidgetType.WEATHER_TEMP,
+                    WidgetType.WEATHER_FORECAST_PRO,
                     WidgetTheme.COSMIC_VIOLET,
                     WidgetSize.MEDIUM_4x2
                 )
@@ -559,7 +559,7 @@ object OnlineWidgetsCatalog {
                 Quint(
                     "طقس وحرارة اليوم (Widgetopia)",
                     "مؤشر الطقس ودرجة الحرارة المفلتر من Widgetopia",
-                    WidgetType.WEATHER_TEMP,
+                    WidgetType.WEATHER_FORECAST_PRO,
                     WidgetTheme.SUNSET_BLAZE,
                     WidgetSize.MEDIUM_4x2
                 )

@@ -28,8 +28,26 @@ class WidgetRepository(private val context: Context) {
                 WidgetEntity.fromDomain(updated)
             }
             dao.insertWidgets(presets)
-            // Trigger launcher widget update
             CustomAppWidgetProvider.updateAllWidgets(context)
+        } else {
+            // Migrate: remove old weather/quran audio presets and add the new tvQuran & detailed Weather widgets
+            val hadLegacyWeather = dao.getWidgetById("preset_weather_oran") != null
+            val hadLegacyQuran = dao.getWidgetById("preset_quran_audio") != null
+            if (hadLegacyWeather) dao.deleteWidgetById("preset_weather_oran")
+            if (hadLegacyQuran) dao.deleteWidgetById("preset_quran_audio")
+
+            val toInsert = mutableListOf<WidgetEntity>()
+            listOf("preset_weather_forecast_pro", "preset_tvquran_player").forEach { newId ->
+                if (dao.getWidgetById(newId) == null) {
+                    OfflineDataProvider.preinstalledTemplates.firstOrNull { it.id == newId }?.let { tpl ->
+                        toInsert.add(WidgetEntity.fromDomain(tpl))
+                    }
+                }
+            }
+            if (toInsert.isNotEmpty()) {
+                dao.insertWidgets(toInsert)
+                CustomAppWidgetProvider.updateAllWidgets(context)
+            }
         }
     }
 

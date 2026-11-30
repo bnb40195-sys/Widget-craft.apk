@@ -40,6 +40,9 @@ object AudioPlaybackManager {
     private val _progress = MutableStateFlow(0f)
     val progress: StateFlow<Float> = _progress.asStateFlow()
 
+    private val _isRepeatEnabled = MutableStateFlow(true)
+    val isRepeatEnabled: StateFlow<Boolean> = _isRepeatEnabled.asStateFlow()
+
     val availableSurahs = listOf(
         QuranSurahItem(
             name = "سورة الفاتحة",
@@ -102,7 +105,7 @@ object AudioPlaybackManager {
 
             val mp = MediaPlayer.create(context.applicationContext, surah.rawResId)
             if (mp != null) {
-                mp.isLooping = true
+                mp.isLooping = _isRepeatEnabled.value
                 mp.setOnErrorListener { _, _, _ ->
                     _isPlaying.value = false
                     true
@@ -211,6 +214,13 @@ object AudioPlaybackManager {
             // Start default surah
             playSurah(context, availableSurahs[0])
         }
+    }
+
+    fun toggleRepeat(): Boolean {
+        val next = !_isRepeatEnabled.value
+        _isRepeatEnabled.value = next
+        runCatching { mediaPlayer?.isLooping = next }
+        return next
     }
 
     fun pause() {

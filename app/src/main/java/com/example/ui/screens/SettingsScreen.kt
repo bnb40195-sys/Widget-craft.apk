@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -92,10 +94,16 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val wallpaper by viewModel.wallpaper.collectAsState()
     val notificationShortcutsEnabled by viewModel.notificationShortcutsEnabled.collectAsState()
     val appLanguage by viewModel.appLanguage.collectAsState()
+    val defaultBrowserTarget by viewModel.defaultBrowserTarget.collectAsState()
     val isEn = appLanguage == BrowserLanguage.ENGLISH
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var dimLevel by remember { mutableFloatStateOf(wallpaper.dimLevel) }
     var blurRadius by remember { mutableFloatStateOf(wallpaper.blurRadius) }
+
+    val defaultBrowserRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -178,6 +186,76 @@ fun SettingsScreen(viewModel: MainViewModel) {
                             isSelected = appLanguage == BrowserLanguage.ENGLISH,
                             onClick = { viewModel.setAppLanguage(BrowserLanguage.ENGLISH) },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Section 1b: المتصفح الافتراضي (Default Browser)
+            item {
+                SettingsSectionCard(
+                    title = if (isEn) "Default Browser" else "المتصفح الافتراضي",
+                    icon = Icons.Default.Public,
+                    iconTint = Color(0xFF06B6D4)
+                ) {
+                    Text(
+                        text = if (isEn) {
+                            "Choose the default browser for links and change it anytime:"
+                        } else {
+                            "المتصفح الافتراضي الحالي مضبوط على المتصفح العربي، مع إمكانية التغيير في أي وقت:"
+                        },
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LanguageOptionPill(
+                            title = if (isEn) "Arabic Browser" else "المتصفح العربي",
+                            badge = if (isEn) "In-App (Default)" else "الداخلي (افتراضي)",
+                            isSelected = defaultBrowserTarget == com.example.data.browser.DefaultBrowserTarget.IN_APP_ARABIC,
+                            onClick = {
+                                viewModel.setDefaultBrowserTarget(com.example.data.browser.DefaultBrowserTarget.IN_APP_ARABIC)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LanguageOptionPill(
+                            title = if (isEn) "External Browser" else "المتصفح الخارجي",
+                            badge = if (isEn) "System App" else "متصفح الجهاز",
+                            isSelected = defaultBrowserTarget == com.example.data.browser.DefaultBrowserTarget.EXTERNAL_SYSTEM,
+                            onClick = {
+                                viewModel.setDefaultBrowserTarget(com.example.data.browser.DefaultBrowserTarget.EXTERNAL_SYSTEM)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            runCatching {
+                                defaultBrowserRoleLauncher.launch(viewModel.createSystemDefaultBrowserIntent(context))
+                            }.onFailure {
+                                runCatching {
+                                    defaultBrowserRoleLauncher.launch(
+                                        android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4).copy(alpha = 0.2f)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.5f))
+                    ) {
+                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isEn) "Change Android Default Browser" else "تعيين / تغيير متصفح الهاتف الافتراضي",
+                            color = Color(0xFFE0F2FE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

@@ -92,6 +92,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showToast(if (next) "تم تفعيل الأرقام العربية (١٢٣٤) في كامل التطبيق 🔢" else "تم تفعيل الأرقام الإنجليزية (1234) في كامل التطبيق 🔢")
     }
 
+    private val _defaultBrowserTarget = MutableStateFlow(browserStorage.loadSettings().defaultBrowserTarget)
+    val defaultBrowserTarget: StateFlow<com.example.data.browser.DefaultBrowserTarget> = _defaultBrowserTarget.asStateFlow()
+
+    fun setDefaultBrowserTarget(target: com.example.data.browser.DefaultBrowserTarget) {
+        _defaultBrowserTarget.value = target
+        val currentBrowser = browserStorage.loadSettings()
+        if (currentBrowser.defaultBrowserTarget != target) {
+            browserStorage.saveSettings(currentBrowser.copy(defaultBrowserTarget = target))
+        }
+        val isEn = appLanguage.value == com.example.data.browser.BrowserLanguage.ENGLISH
+        showToast(
+            when (target) {
+                com.example.data.browser.DefaultBrowserTarget.IN_APP_ARABIC ->
+                    if (isEn) "Default browser: In-App Browser 🌐" else "المتصفح الافتراضي للروابط: المتصفح الداخلي (العربية) 🌐"
+                com.example.data.browser.DefaultBrowserTarget.EXTERNAL_SYSTEM ->
+                    if (isEn) "Default browser: External System Browser 🌐" else "المتصفح الافتراضي للروابط: متصفح الجهاز الخارجي 🌐"
+            }
+        )
+    }
+
+    fun createSystemDefaultBrowserIntent(context: Context): Intent {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(android.app.role.RoleManager::class.java)
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) &&
+                !roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)
+            ) {
+                return roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
+            }
+        }
+        return Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+    }
+
     fun syncAppLanguage(language: com.example.data.browser.BrowserLanguage) {
         if (studioPrefs.appLanguage.value != language) {
             studioPrefs.setAppLanguage(language)
@@ -374,6 +407,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun launchAppShortcut(shortcut: AppShortcut) {
         val context = getApplication<Application>()
         if (shortcut.externalUrl.isNotBlank()) {
+            val targetMode = browserStorage.loadSettings().defaultBrowserTarget
+            if (targetMode == com.example.data.browser.DefaultBrowserTarget.IN_APP_ARABIC) {
+                navigateTo(AppScreen.InAppBrowser(url = shortcut.externalUrl))
+                showToast("فتح الرابط في المتصفح: ${shortcut.displayLabel} 🌐")
+                return
+            }
             try {
                 val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(shortcut.externalUrl)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -545,13 +584,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val now = Calendar.getInstance()
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, alert.hour)
             set(Calendar.MINUTE, alert.minute)
             set(Calendar.SECOND, 0)
-            if (before(Calendar.getInstance())) {
-                add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.MILLISECOND, 0)
+        }
+        for (offset in 0..7) {
+            val matchesDay = alert.isDaily ||
+                alert.selectedDays.isEmpty() ||
+                alert.selectedDays.contains(cal.get(Calendar.DAY_OF_WEEK))
+            if (cal.after(now) && matchesDay) {
+                break
             }
+            cal.add(Calendar.DAY_OF_YEAR, 1)
         }
 
         try {

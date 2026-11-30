@@ -2,10 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,29 +20,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Mosque
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.filled.Air
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.AutoStories
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -57,6 +68,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,16 +83,24 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.audio.AudioPlaybackManager
 import com.example.data.model.WidgetConfig
 import com.example.data.model.WidgetSize
@@ -90,7 +110,12 @@ import com.example.device.DeviceStats
 import com.example.device.DeviceStatsManager
 import com.example.device.IslamicTimeCalculator
 import com.example.device.PrayerSchedule
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.sin
@@ -159,8 +184,8 @@ fun WidgetPreviewCard(
         WidgetType.ANALOG_CLOCK -> 210.dp
         WidgetType.PRAYER_TIMES -> 220.dp
         WidgetType.ISLAMIC_CALENDAR_CARD -> 360.dp
-        WidgetType.WEATHER_TEMP -> 125.dp
-        WidgetType.QURAN_AUDIO -> 210.dp
+        WidgetType.WEATHER_FORECAST_PRO -> 485.dp
+        WidgetType.TV_QURAN_PLAYER -> 160.dp
         WidgetType.DAILY_QURAN_AYAH -> 210.dp
         WidgetType.TODAY_IN_HISTORY -> 210.dp
         else -> when (config.size) {
@@ -188,11 +213,25 @@ fun WidgetPreviewCard(
                 shape = RoundedCornerShape(cornerRadius)
             )
             .clickable(enabled = onClick != null) { onClick?.invoke() }
-            .padding(14.dp)
             .testTag("widget_card_${config.id}")
     ) {
+        if (!config.customBackgroundUri.isNullOrBlank()) {
+            AsyncImage(
+                model = config.customBackgroundUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = config.backgroundDimLevel.coerceIn(0f, 0.85f)))
+            )
+        }
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Header Row: Title & Badges
@@ -264,11 +303,11 @@ fun WidgetPreviewCard(
                     WidgetType.ISLAMIC_CALENDAR_CARD -> {
                         IslamicCalendarCardBody(schedule = prayerSchedule, textColor = textColor)
                     }
-                    WidgetType.WEATHER_TEMP -> {
-                        WeatherTempBody(config = config, textColor = textColor)
+                    WidgetType.WEATHER_FORECAST_PRO -> {
+                        WeatherForecastProBody(config = config, textColor = textColor)
                     }
-                    WidgetType.QURAN_AUDIO -> {
-                        QuranAudioBody(config = config, textColor = textColor, isInteractive = isInteractive)
+                    WidgetType.TV_QURAN_PLAYER -> {
+                        TvQuranPlayerBody(config = config, textColor = textColor, isInteractive = isInteractive)
                     }
                     WidgetType.DAILY_QURAN_AYAH -> {
                         DailyQuranAyahBody(config = config, textColor = textColor, isInteractive = isInteractive, useArabicNumerals = useArabicNumerals)
@@ -320,8 +359,8 @@ fun WidgetPreviewCard(
                     WidgetType.ANALOG_CLOCK -> config.cityName
                     WidgetType.PRAYER_TIMES -> prayerSchedule.cityName
                     WidgetType.ISLAMIC_CALENDAR_CARD -> "${prayerSchedule.hijriYear} هـ • ${prayerSchedule.gregorianYear} م"
-                    WidgetType.WEATHER_TEMP -> "${config.cityName} • ${config.weatherCondition}"
-                    WidgetType.QURAN_AUDIO -> config.quranReciterName
+                    WidgetType.WEATHER_FORECAST_PRO -> "${config.cityName} • ${config.weatherCondition}"
+                    WidgetType.TV_QURAN_PLAYER -> "www.tvquran.com • ${config.quranReciterName}"
                     WidgetType.DAILY_QURAN_AYAH -> "${config.quranAyahSurah} • آية ${NumeralFormatter.formatNumber(config.quranAyahNumber, useArabicNumerals)}"
                     WidgetType.TODAY_IN_HISTORY -> "${config.historyEventDate} • ${NumeralFormatter.format(config.historyEventYear, useArabicNumerals)}"
                     WidgetType.DIGITAL_CLOCK -> {
@@ -751,237 +790,673 @@ private fun IslamicCalendarCardBody(schedule: PrayerSchedule, textColor: Color) 
 }
 
 // -------------------------------------------------------------
-// 4. WEATHER & TEMPERATURE WIDGET (ويدجت الحرارة والطقس)
+// 4. DAILY WEATHER FORECAST WIDGET (ويدجت الطقس اليومي - مطابق للصورة 4 بدون ذوات أرواح)
 // -------------------------------------------------------------
+private data class WeatherHourSlot(val timeLabel: String, val temp: Int, val code: Int)
+private data class WeatherDaySlot(val dayLabel: String, val high: Int, val low: Int, val code: Int, val isToday: Boolean = false)
+private data class WeatherForecastState(
+    val currentTemp: Int,
+    val feelsLike: Int,
+    val conditionLabel: String,
+    val windKmh: Int,
+    val outlookText: String,
+    val hourly: List<WeatherHourSlot>,
+    val daily: List<WeatherDaySlot>
+)
+
+private fun weatherCodeLabelAr(code: Int): String = when (code) {
+    0 -> "صافٍ"
+    1, 2 -> "غائم جزئياً"
+    3 -> "غائم غالباً"
+    45, 48 -> "ضباب"
+    51, 53, 55, 61, 63, 65, 80, 81, 82 -> "ممطر"
+    71, 73, 75 -> "مثلج"
+    95, 96, 99 -> "عاصف"
+    else -> "غائم غالباً"
+}
+
+private fun dayNameArabicFromOffset(offset: Int): String {
+    val cal = Calendar.getInstance()
+    cal.add(Calendar.DAY_OF_YEAR, offset)
+    return when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.SATURDAY -> "السبت"
+        Calendar.SUNDAY -> "الأحد"
+        Calendar.MONDAY -> "الاثنين"
+        Calendar.TUESDAY -> "الثلاثاء"
+        Calendar.WEDNESDAY -> "الأربعاء"
+        Calendar.THURSDAY -> "الخميس"
+        Calendar.FRIDAY -> "الجمعة"
+        else -> "اليوم"
+    }
+}
+
 @Composable
-private fun WeatherTempBody(config: WidgetConfig, textColor: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+private fun WeatherCodeVectorIcon(code: Int, isNight: Boolean = false, sizeDp: androidx.compose.ui.unit.Dp = 20.dp) {
+    when {
+        code == 0 -> Icon(
+            imageVector = if (isNight) Icons.Default.NightsStay else Icons.Default.WbSunny,
+            contentDescription = null,
+            tint = Color(0xFFFACC15),
+            modifier = Modifier.size(sizeDp)
+        )
+        code in listOf(1, 2) -> Box(modifier = Modifier.size(sizeDp), contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Default.WbSunny,
+                imageVector = if (isNight) Icons.Default.NightsStay else Icons.Default.WbSunny,
                 contentDescription = null,
-                tint = Color(0xFFFBBF24),
-                modifier = Modifier.size(36.dp)
+                tint = if (isNight) Color(0xFF60A5FA) else Color(0xFFFACC15),
+                modifier = Modifier
+                    .size(sizeDp * 0.65f)
+                    .align(Alignment.TopStart)
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = "${config.temperatureCelsius}",
-                        color = textColor,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        text = "°C",
-                        color = Color(0xFFFBBF24),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+            Icon(
+                imageVector = Icons.Default.Cloud,
+                contentDescription = null,
+                tint = Color(0xFFE5E7EB),
+                modifier = Modifier
+                    .size(sizeDp * 0.8f)
+                    .align(Alignment.BottomEnd)
+            )
+        }
+        else -> Icon(
+            imageVector = Icons.Default.Cloud,
+            contentDescription = null,
+            tint = Color(0xFFD1D5DB),
+            modifier = Modifier.size(sizeDp)
+        )
+    }
+}
+
+@Composable
+private fun WeatherForecastProBody(config: WidgetConfig, textColor: Color) {
+    val cityShort = remember(config.cityName) {
+        config.cityName.substringBefore(" (").ifBlank { "وهران" }
+    }
+    var state by remember(config.cityLatitude, config.cityLongitude, config.temperatureCelsius, config.weatherCondition) {
+        mutableStateOf(
+            WeatherForecastState(
+                currentTemp = config.temperatureCelsius,
+                feelsLike = config.temperatureCelsius,
+                conditionLabel = config.weatherCondition.ifBlank { "غائم غالباً" },
+                windKmh = 28,
+                outlookText = "من المتوقع أن تنخفض درجة الحرارة خلال الأيام الـ 3 المقبلة.",
+                hourly = listOf(
+                    WeatherHourSlot("10 م", 18, 2),
+                    WeatherHourSlot("11 م", 18, 3),
+                    WeatherHourSlot("12 ص", 18, 3),
+                    WeatherHourSlot("1 ص", 18, 3),
+                    WeatherHourSlot("2 ص", 18, 3),
+                    WeatherHourSlot("3 ص", 18, 3)
+                ),
+                daily = listOf(
+                    WeatherDaySlot(dayNameArabicFromOffset(0), 22, 12, 2, isToday = true),
+                    WeatherDaySlot(dayNameArabicFromOffset(1), 19, 17, 3),
+                    WeatherDaySlot(dayNameArabicFromOffset(2), 18, 13, 0),
+                    WeatherDaySlot(dayNameArabicFromOffset(3), 18, 10, 0),
+                    WeatherDaySlot(dayNameArabicFromOffset(4), 19, 9, 1),
+                    WeatherDaySlot(dayNameArabicFromOffset(5), 19, 9, 3)
+                )
+            )
+        )
+    }
+
+    LaunchedEffect(config.cityLatitude, config.cityLongitude) {
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val urlStr = "https://api.open-meteo.com/v1/forecast?latitude=${config.cityLatitude}&longitude=${config.cityLongitude}" +
+                    "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
+                    "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+                    "&timezone=auto&forecast_days=6"
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500
+                    readTimeout = 3500
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val root = JSONObject(body)
+                val cur = root.getJSONObject("current")
+                val curTemp = cur.optDouble("temperature_2m", 17.0).toInt()
+                val feels = cur.optDouble("apparent_temperature", curTemp.toDouble()).toInt()
+                val curCode = cur.optInt("weather_code", 3)
+                val wind = cur.optDouble("wind_speed_10m", 18.0).toInt()
+
+                val hourlyObj = root.getJSONObject("hourly")
+                val hTimes = hourlyObj.getJSONArray("time")
+                val hTemps = hourlyObj.getJSONArray("temperature_2m")
+                val hCodes = hourlyObj.getJSONArray("weather_code")
+                val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).coerceIn(0, 17)
+                val hourSlots = (0 until 6).mapNotNull { idx ->
+                    val pos = currentHour + idx
+                    if (pos < hTimes.length()) {
+                        val rawTime = hTimes.optString(pos, "")
+                        val hh = rawTime.substringAfter("T", "12:00").substringBefore(":").toIntOrNull() ?: 12
+                        val label = when {
+                            hh == 0 -> "12 ص"
+                            hh < 12 -> "$hh ص"
+                            hh == 12 -> "12 م"
+                            else -> "${hh - 12} م"
+                        }
+                        WeatherHourSlot(label, hTemps.optDouble(pos, 18.0).toInt(), hCodes.optInt(pos, 3))
+                    } else null
+                }
+
+                val dailyObj = root.getJSONObject("daily")
+                val dCodes = dailyObj.getJSONArray("weather_code")
+                val dMax = dailyObj.getJSONArray("temperature_2m_max")
+                val dMin = dailyObj.getJSONArray("temperature_2m_min")
+                val daySlots = (0 until minOf(6, dMax.length())).map { idx ->
+                    WeatherDaySlot(
+                        dayLabel = dayNameArabicFromOffset(idx),
+                        high = dMax.optDouble(idx, 20.0).toInt(),
+                        low = dMin.optDouble(idx, 12.0).toInt(),
+                        code = dCodes.optInt(idx, 2),
+                        isToday = idx == 0
                     )
                 }
+
+                val trendMsg = if (daySlots.size >= 3 && daySlots[2].high < daySlots[0].high) {
+                    "من المتوقع أن تنخفض درجة الحرارة خلال الأيام الـ 3 المقبلة."
+                } else {
+                    "أجواء مستقرة ومعتدلة في $cityShort خلال الأيام القادمة."
+                }
+
+                WeatherForecastState(
+                    currentTemp = curTemp,
+                    feelsLike = feels,
+                    conditionLabel = weatherCodeLabelAr(curCode),
+                    windKmh = wind,
+                    outlookText = trendMsg,
+                    hourly = hourSlots.ifEmpty { state.hourly },
+                    daily = daySlots.ifEmpty { state.daily }
+                )
+            }.getOrNull()
+        }
+        if (fetched != null) {
+            state = fetched
+        }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("widget_weather_forecast_pro"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Top bar: الطقس + ⋮
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = config.weatherCondition,
-                    color = textColor.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    text = "الطقس",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "خيارات الطقس",
+                    tint = Color(0xFF9CA3AF),
+                    modifier = Modifier.size(18.dp)
                 )
             }
-        }
 
-        Column(horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.WaterDrop, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(text = "رطوبة: 45%", color = textColor.copy(alpha = 0.7f), fontSize = 10.sp)
+            // Main Weather Card with scenic night mountains (NO living creatures)
+            Surface(
+                color = Color(0xFF282B32),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Bottom scenic night sky & mountain landscape (100% geometric/natural, no animals)
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(105.dp)
+                            .align(Alignment.BottomCenter)
+                    ) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0xFF151C2E), Color(0xFF112236))
+                            )
+                        )
+                        // Subtle glowing stars
+                        val stars = listOf(
+                            Offset(size.width * 0.14f, size.height * 0.25f),
+                            Offset(size.width * 0.34f, size.height * 0.15f),
+                            Offset(size.width * 0.52f, size.height * 0.22f),
+                            Offset(size.width * 0.72f, size.height * 0.14f),
+                            Offset(size.width * 0.88f, size.height * 0.28f)
+                        )
+                        stars.forEach { pt ->
+                            drawCircle(color = Color(0xFFFDE68A).copy(alpha = 0.55f), radius = 2.2f, center = pt)
+                        }
+                        // Distant mountain ridge
+                        val backRidge = Path().apply {
+                            moveTo(0f, size.height)
+                            lineTo(0f, size.height * 0.65f)
+                            lineTo(size.width * 0.18f, size.height * 0.42f)
+                            lineTo(size.width * 0.38f, size.height * 0.60f)
+                            lineTo(size.width * 0.60f, size.height * 0.38f)
+                            lineTo(size.width * 0.82f, size.height * 0.58f)
+                            lineTo(size.width, size.height * 0.45f)
+                            lineTo(size.width, size.height)
+                            close()
+                        }
+                        drawPath(backRidge, color = Color(0xFF1E3256).copy(alpha = 0.75f))
+
+                        // Foreground dark hills
+                        val frontHills = Path().apply {
+                            moveTo(0f, size.height)
+                            lineTo(0f, size.height * 0.76f)
+                            quadraticTo(size.width * 0.25f, size.height * 0.62f, size.width * 0.5f, size.height * 0.78f)
+                            quadraticTo(size.width * 0.78f, size.height * 0.90f, size.width, size.height * 0.72f)
+                            lineTo(size.width, size.height)
+                            close()
+                        }
+                        drawPath(frontHills, color = Color(0xFF0F2634))
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Current Temp Row ("الآن 17°" & "غائم غالباً / الحرارة المحسوسة")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.Start) {
+                                Text(
+                                    text = "الآن",
+                                    color = Color(0xFFD1D5DB),
+                                    fontSize = 11.sp
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${state.currentTemp}°",
+                                        color = Color.White,
+                                        fontSize = 36.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    WeatherCodeVectorIcon(code = 2, isNight = true, sizeDp = 28.dp)
+                                }
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = state.conditionLabel,
+                                    color = Color(0xFFF3F4F6),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "الحرارة المحسوسة: ${state.feelsLike}°",
+                                    color = Color(0xFF9CA3AF),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        // Wind Alert Pill
+                        Surface(
+                            color = Color(0xFF393C44),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0xFFF2B8B5),
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Air,
+                                                contentDescription = null,
+                                                tint = Color(0xFF601410),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "تحذير من الرياح • $cityShort (${state.windKmh} كم/س)",
+                                        color = Color(0xFFF3F4F6),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = null,
+                                    tint = Color(0xFFD1D5DB),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // Hourly Forecast Strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            state.hourly.forEachIndexed { idx, slot ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${slot.temp}°",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    WeatherCodeVectorIcon(code = slot.code, isNight = idx == 0, sizeDp = 20.dp)
+                                    Text(
+                                        text = slot.timeLabel,
+                                        color = Color(0xFFE5E7EB),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Air, contentDescription = null, tint = Color(0xFFA7F3D0), modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(text = "رياح: 12 كم/س", color = textColor.copy(alpha = 0.7f), fontSize = 10.sp)
+
+            // Temperature-Drop Outlook Banner
+            Surface(
+                color = Color(0xFF282B32),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.TrendingDown,
+                        contentDescription = null,
+                        tint = Color(0xFF9CA3AF),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = state.outlookText,
+                        color = Color(0xFFF3F4F6),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Bottom 6-Day Forecast Cards Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                state.daily.forEach { day ->
+                    Surface(
+                        color = Color(0xFF282B32),
+                        shape = RoundedCornerShape(14.dp),
+                        border = if (day.isToday) BorderStroke(1.2.dp, Color(0xFFD1D5DB)) else null,
+                        modifier = Modifier.width(62.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = day.dayLabel,
+                                color = Color(0xFFE5E7EB),
+                                fontSize = 10.sp,
+                                fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                            WeatherCodeVectorIcon(code = day.code, isNight = day.isToday, sizeDp = 18.dp)
+                            Text(
+                                text = "${day.high}°/${day.low}°",
+                                color = Color(0xFFD1D5DB),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 // -------------------------------------------------------------
-// 5. HOLY QURAN AUDIO WIDGET (ويدجت القرآن الكريم بصوت)
+// 5. TVQURAN HORIZONTAL PLAYER WIDGET (ويدجت tvQuran الأفقي - مطابق للصورة 3)
 // -------------------------------------------------------------
 @Composable
-private fun QuranAudioBody(config: WidgetConfig, textColor: Color, isInteractive: Boolean) {
+private fun TvQuranPlayerBody(config: WidgetConfig, textColor: Color, isInteractive: Boolean) {
     val context = LocalContext.current
     val isPlaying by AudioPlaybackManager.isPlaying.collectAsState()
+    val isRepeat by AudioPlaybackManager.isRepeatEnabled.collectAsState()
     val trackTitle by AudioPlaybackManager.currentTrackTitle.collectAsState()
     val reciter by AudioPlaybackManager.currentReciter.collectAsState()
-    val ayahText by AudioPlaybackManager.currentAyahText.collectAsState()
-    val progress by AudioPlaybackManager.progress.collectAsState()
+    var isFavorite by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("widget_tvquran_player"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Surah & Reciter Header
+        // Horizontal Frosted Silver-Grey Bar matching Image 3 (Forced LTR icon order)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Surface(
+                color = Color(0xFFD5D7DC),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Favorite Star (☆ / ★)
+                    IconButton(
+                        onClick = {
+                            if (isInteractive) {
+                                isFavorite = !isFavorite
+                                Toast.makeText(
+                                    context,
+                                    if (isFavorite) "تمت الإضافة للمفضلة ★" else "تمت الإزالة من المفضلة",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("btn_tvquran_favorite")
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = "المفضلة",
+                            tint = if (isFavorite) Color(0xFFF59E0B) else Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    // Previous (⏮)
+                    IconButton(
+                        onClick = {
+                            if (isInteractive) {
+                                AudioPlaybackManager.playPreviousSurah(context)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("btn_tvquran_prev")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = "السورة السابقة",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    // Play / Pause (▶ / ⏸)
+                    IconButton(
+                        onClick = {
+                            if (isInteractive) {
+                                AudioPlaybackManager.togglePlayPause(context)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("btn_quran_play_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "إيقاف مؤقت" else "تشغيل",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    // Next (⏭)
+                    IconButton(
+                        onClick = {
+                            if (isInteractive) {
+                                AudioPlaybackManager.playNextSurah(context)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("btn_tvquran_next")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "السورة التالية",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    // Repeat (🔁)
+                    IconButton(
+                        onClick = {
+                            if (isInteractive) {
+                                val nowLoop = AudioPlaybackManager.toggleRepeat()
+                                Toast.makeText(
+                                    context,
+                                    if (nowLoop) "التكرار مفعل 🔁" else "تم إيقاف التكرار",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("btn_tvquran_repeat")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = "تكرار التلاوة",
+                            tint = if (isRepeat) Color.White else Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+
+                    // Rounded White tvQuran Badge on the right (matching Image 3)
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(width = 62.dp, height = 52.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 3.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color(0xFFEA580C), fontWeight = FontWeight.Black)) {
+                                        append("tv")
+                                    }
+                                    withStyle(SpanStyle(color = Color(0xFF2563EB), fontWeight = FontWeight.Black)) {
+                                        append("Q")
+                                    }
+                                    withStyle(SpanStyle(color = Color(0xFF111827), fontWeight = FontWeight.ExtraBold)) {
+                                        append("uran")
+                                    }
+                                },
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "www.tvquran.com",
+                                color = Color(0xFF1E3A8A),
+                                fontSize = 5.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isPlaying) trackTitle else config.quranSurahName,
-                    color = textColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (isPlaying) reciter else "القارئ: ${config.quranReciterName}",
-                    color = Color(0xFF34D399),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            // Audio Wave / Playing Status
-            Surface(
-                color = if (isPlaying) Color(0xFF10B981).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VolumeUp,
-                        contentDescription = null,
-                        tint = if (isPlaying) Color(0xFF34D399) else textColor.copy(alpha = 0.5f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isPlaying) "جاري التشغيل..." else "جاهز",
-                        color = if (isPlaying) Color(0xFF34D399) else textColor.copy(alpha = 0.7f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        // Ayah Text Box
-        Surface(
-            color = Color.Black.copy(alpha = 0.2f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Text(
-                text = "« $ayahText »",
+                text = if (isPlaying) "$trackTitle • $reciter" else "${config.quranSurahName} • ${config.quranReciterName}",
                 color = textColor.copy(alpha = 0.9f),
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Serif,
-                lineHeight = 18.sp,
-                maxLines = 2,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(8.dp),
-                textAlign = TextAlign.Center
+                modifier = Modifier.weight(1f)
             )
-        }
-
-        // Audio Progress Bar
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = Color(0xFF10B981),
-            trackColor = Color.White.copy(alpha = 0.15f)
-        )
-
-        // Interactive Play / Pause / Stop / Prev / Next Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = {
-                    if (isInteractive) {
-                        AudioPlaybackManager.playPreviousSurah(context)
-                    }
-                },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SkipPrevious,
-                    contentDescription = "السورة السابقة",
-                    tint = textColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            ElevatedButton(
-                onClick = {
-                    if (isInteractive) {
-                        AudioPlaybackManager.togglePlayPause(context)
-                    }
-                },
-                shape = CircleShape,
-                colors = ButtonDefaults.elevatedButtonColors(
-                    containerColor = Color(0xFF10B981),
-                    contentColor = Color(0xFF090D16)
-                ),
-                modifier = Modifier
-                    .size(46.dp)
-                    .testTag("btn_quran_play_toggle")
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            IconButton(
-                onClick = {
-                    if (isInteractive) {
-                        AudioPlaybackManager.playNextSurah(context)
-                    }
-                },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SkipNext,
-                    contentDescription = "السورة التالية",
-                    tint = textColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            if (isPlaying) {
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        if (isInteractive) {
-                            AudioPlaybackManager.stop()
-                        }
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = "Stop",
-                        tint = Color(0xFFEF4444)
-                    )
-                }
-            }
+            Text(
+                text = if (isPlaying) "جاري التلاوة" else "جاهز",
+                color = if (isPlaying) Color(0xFF34D399) else textColor.copy(alpha = 0.65f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

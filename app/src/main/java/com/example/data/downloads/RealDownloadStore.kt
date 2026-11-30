@@ -1,9 +1,7 @@
 package com.example.data.downloads
 
-import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
 import android.webkit.URLUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,6 +17,7 @@ import java.util.concurrent.TimeUnit
 enum class MediaDownloadCategory(val labelAr: String, val extension: String) {
     VIDEO("فيديو", "mp4"),
     AUDIO("صوتيات", "mp3"),
+    IMAGE("صورة", "jpg"),
     APP_APK("تطبيق APK", "apk"),
     DOCUMENT("ملف ومستند", "bin")
 }
@@ -96,13 +95,19 @@ object VideoQualityCatalog {
 class RealDownloadStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("real_media_downloads_prefs", Context.MODE_PRIVATE)
+    private val downloadsRootDir: File by lazy {
+        File(appContext.filesDir, "downloads").apply { mkdirs() }
+    }
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
+
+    fun getInternalDownloadsDir(): File = downloadsRootDir.apply { mkdirs() }
 
     fun loadRecords(): List<RealDownloadRecord> {
         val raw = prefs.getString(KEY_RECORDS, "[]") ?: "[]"
@@ -112,8 +117,8 @@ class RealDownloadStore(context: Context) {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val category = runCatching {
-                        MediaDownloadCategory.valueOf(o.optString("category", MediaDownloadCategory.VIDEO.name))
-                    }.getOrDefault(MediaDownloadCategory.VIDEO)
+                        MediaDownloadCategory.valueOf(o.optString("category", MediaDownloadCategory.DOCUMENT.name))
+                    }.getOrDefault(MediaDownloadCategory.DOCUMENT)
                     val state = runCatching {
                         RealDownloadState.valueOf(o.optString("state", RealDownloadState.PENDING.name))
                     }.getOrDefault(RealDownloadState.PENDING)
@@ -123,7 +128,7 @@ class RealDownloadStore(context: Context) {
                             fileName = o.optString("fileName", "download"),
                             originalUrl = o.optString("originalUrl", ""),
                             category = category,
-                            quality = o.optString("quality", "1080p"),
+                            quality = o.optString("quality", "تلقائي"),
                             downloadedBytes = o.optLong("downloadedBytes", 0L),
                             totalBytes = o.optLong("totalBytes", 0L),
                             state = state,
@@ -167,10 +172,14 @@ class RealDownloadStore(context: Context) {
         prefs.edit().putString(KEY_RECORDS, arr.toString()).apply()
     }
 
+    /**
+     * Starts an automatic in-app download strictly stored inside appContext.filesDir/downloads.
+     * Automatically detects file type and quality without leaving the app.
+     */
     fun startRealDownload(
         url: String,
-        category: MediaDownloadCategory,
-        qualityLabel: String
+        category: MediaDownloadCategory? = null,
+        qualityLabel: String? = null
     ): Result<RealDownloadRecord> {
         val cleanUrl = url.trim()
         if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
@@ -179,49 +188,25 @@ class RealDownloadStore(context: Context) {
             return Result.failure(IllegalArgumentException("يرجى إدخال رابط مباشر صالح يبدأ بـ http:// أو https://"))
         }
 
+        val resolvedCategory = category ?: detectCategory(cleanUrl)
+        val resolvedQuality = qualityLabel ?: detectAutoQualityLabel(resolvedCategory, cleanUrl)
         val guessed = URLUtil.guessFileName(cleanUrl, null, null)
             .takeIf { it.isNotBlank() && it != "downloadfile.bin" }
-            ?: "arna_${category.name.lowercase()}_${System.currentTimeMillis() % 100000}.${category.extension}"
-        val fileName = if (guessed.contains('.')) guessed else "$guessed.${category.extension}"
+            ?: "arna_${resolvedCategory.name.lowercase()}_${System.currentTimeMillis() % 100000}.${resolvedCategory.extension}"
+        val fileName = sanitizeFileName(if (guessed.contains('.')) guessed else "$guessed.${resolvedCategory.extension}")
 
-        return try {
-            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val request = DownloadManager.Request(Uri.parse(cleanUrl)).apply {
-                setTitle(fileName)
-                setDescription("جاري التنزيل ($qualityLabel)")
-                setAllowedOverMetered(true)
-                setAllowedOverRoaming(true)
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            }
-            val dmId = dm.enqueue(request)
-            val record = RealDownloadRecord(
-                fileName = fileName,
-                originalUrl = cleanUrl,
-                category = category,
-                quality = qualityLabel,
-                state = RealDownloadState.PENDING,
-                statusText = "جاري الاتصال بالخادم...",
-                downloadManagerId = dmId
-            )
-            val updated = listOf(record) + loadRecords()
-            saveRecords(updated)
-            Result.success(record)
-        } catch (e: Exception) {
-            // If system DownloadManager is unavailable on device/sandbox, fall back to direct OkHttp app-storage download
-            val record = RealDownloadRecord(
-                fileName = fileName,
-                originalUrl = cleanUrl,
-                category = category,
-                quality = qualityLabel,
-                state = RealDownloadState.RUNNING,
-                statusText = "جاري التنزيل المباشر...",
-                downloadManagerId = -1L
-            )
-            val updated = listOf(record) + loadRecords()
-            saveRecords(updated)
-            Result.success(record)
-        }
+        val record = RealDownloadRecord(
+            fileName = fileName,
+            originalUrl = cleanUrl,
+            category = resolvedCategory,
+            quality = resolvedQuality,
+            state = RealDownloadState.RUNNING,
+            statusText = "جاري التنزيل داخل التطبيق...",
+            downloadManagerId = -1L
+        )
+        val updated = listOf(record) + loadRecords()
+        saveRecords(updated)
+        return Result.success(record)
     }
 
     suspend fun streamDirectHttpDownload(
@@ -236,17 +221,20 @@ class RealDownloadStore(context: Context) {
                 fileName = fileName,
                 originalUrl = url,
                 category = MediaDownloadCategory.DOCUMENT,
-                quality = "الأصلي",
+                quality = "تلقائي",
                 state = RealDownloadState.FAILED,
                 statusText = "تعذر العثور على المهمة"
             )
-        val outDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            ?: File(appContext.filesDir, "downloads")
-        outDir.mkdirs()
-        val outFile = File(outDir, fileName)
+
+        downloadsRootDir.mkdirs()
+        var outFile = uniqueTargetFile(downloadsRootDir, fileName)
 
         try {
-            val req = Request.Builder().url(url).build()
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                .build()
+
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val failed = current.copy(
@@ -257,10 +245,37 @@ class RealDownloadStore(context: Context) {
                     updateRecordInPrefs(failed)
                     return@withContext failed
                 }
+
+                val mimeType = resp.header("Content-Type")?.substringBefore(';')?.trim()
+                val disposition = resp.header("Content-Disposition")
+                val serverGuessed = URLUtil.guessFileName(url, disposition, mimeType)
+                val autoCategory = detectCategory(url, mimeType, serverGuessed)
+                val resolvedName = sanitizeFileName(
+                    if (serverGuessed.isNotBlank() && serverGuessed != "downloadfile.bin") {
+                        if (serverGuessed.contains('.')) serverGuessed else "$serverGuessed.${autoCategory.extension}"
+                    } else {
+                        val base = fileName.substringBeforeLast('.')
+                        "$base.${autoCategory.extension}"
+                    }
+                )
+                outFile = uniqueTargetFile(downloadsRootDir, resolvedName)
+                val autoQuality = detectAutoQualityLabel(autoCategory, url)
+
                 val body = resp.body ?: throw IllegalStateException("الاستجابة فارغة")
                 val total = body.contentLength().coerceAtLeast(0L)
                 var downloaded = 0L
                 var lastEmit = 0L
+
+                val initialRunning = current.copy(
+                    fileName = outFile.name,
+                    category = autoCategory,
+                    quality = autoQuality,
+                    totalBytes = total,
+                    state = RealDownloadState.RUNNING,
+                    statusText = "جاري التنزيل داخل التطبيق..."
+                )
+                updateRecordInPrefs(initialRunning)
+
                 body.byteStream().use { input ->
                     FileOutputStream(outFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
@@ -270,7 +285,7 @@ class RealDownloadStore(context: Context) {
                             output.write(buffer, 0, read)
                             downloaded += read
                             val now = System.currentTimeMillis()
-                            if (now - lastEmit > 350L) {
+                            if (now - lastEmit > 250L) {
                                 lastEmit = now
                                 onProgress(downloaded, total)
                             }
@@ -278,12 +293,13 @@ class RealDownloadStore(context: Context) {
                         output.flush()
                     }
                 }
+
                 val finalSize = outFile.length()
-                val completed = current.copy(
+                val completed = initialRunning.copy(
                     downloadedBytes = finalSize,
                     totalBytes = if (total > 0L) total else finalSize,
                     state = RealDownloadState.COMPLETED,
-                    statusText = "مكتمل 100%",
+                    statusText = "محفوظ داخل التطبيق ✓",
                     localFilePath = outFile.absolutePath,
                     localUri = Uri.fromFile(outFile).toString()
                 )
@@ -302,75 +318,7 @@ class RealDownloadStore(context: Context) {
         }
     }
 
-    fun refreshFromDownloadManager(): List<RealDownloadRecord> {
-        val current = loadRecords()
-        val activeDmIds = current
-            .filter {
-                it.downloadManagerId > 0L &&
-                    it.state != RealDownloadState.COMPLETED &&
-                    it.state != RealDownloadState.FAILED
-            }
-            .map { it.downloadManagerId }
-        if (activeDmIds.isEmpty()) return current
-
-        val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return current
-        val query = DownloadManager.Query().setFilterById(*activeDmIds.toLongArray())
-        val updatedMap = mutableMapOf<Long, RealDownloadRecord>()
-        val existingByDmId = current.associateBy { it.downloadManagerId }
-
-        runCatching {
-            dm.query(query)?.use { cursor ->
-                val colId = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
-                val colStatus = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                val colBytes = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                val colTotal = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                val colLocalUri = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
-                val colReason = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
-
-                while (cursor.moveToNext()) {
-                    val dmId = if (colId >= 0) cursor.getLong(colId) else -1L
-                    val orig = existingByDmId[dmId] ?: continue
-                    val dmStatus = if (colStatus >= 0) cursor.getInt(colStatus) else DownloadManager.STATUS_PENDING
-                    val bytes = if (colBytes >= 0) cursor.getLong(colBytes).coerceAtLeast(0L) else orig.downloadedBytes
-                    val total = if (colTotal >= 0) cursor.getLong(colTotal).coerceAtLeast(0L) else orig.totalBytes
-                    val localUri = if (colLocalUri >= 0) cursor.getString(colLocalUri) else orig.localUri
-                    val reason = if (colReason >= 0) cursor.getInt(colReason) else 0
-
-                    val (nextState, text) = when (dmStatus) {
-                        DownloadManager.STATUS_SUCCESSFUL -> RealDownloadState.COMPLETED to "مكتمل على الجهاز"
-                        DownloadManager.STATUS_FAILED -> RealDownloadState.FAILED to "فشل التنزيل (رمز $reason)"
-                        DownloadManager.STATUS_PAUSED -> RealDownloadState.PAUSED to "متوقف مؤقتاً"
-                        DownloadManager.STATUS_RUNNING -> {
-                            val pct = if (total > 0L) "${((bytes * 100) / total).coerceIn(0, 100)}%" else "جاري التنزيل..."
-                            RealDownloadState.RUNNING to "جاري التنزيل ($pct)"
-                        }
-                        else -> RealDownloadState.PENDING to "في قائمة الانتظار..."
-                    }
-                    updatedMap[dmId] = orig.copy(
-                        downloadedBytes = bytes,
-                        totalBytes = total,
-                        state = nextState,
-                        statusText = text,
-                        localUri = localUri,
-                        errorDetail = if (dmStatus == DownloadManager.STATUS_FAILED) "رمز الخطأ: $reason" else null
-                    )
-                }
-            }
-        }
-
-        if (updatedMap.isEmpty()) return current
-        val nextList = current.map { updatedMap[it.downloadManagerId] ?: it }
-        saveRecords(nextList)
-        return nextList
-    }
-
     fun removeRecord(record: RealDownloadRecord): List<RealDownloadRecord> {
-        if (record.downloadManagerId > 0L) {
-            runCatching {
-                val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-                dm?.remove(record.downloadManagerId)
-            }
-        }
         record.localFilePath?.let { path -> runCatching { File(path).delete() } }
         val next = loadRecords().filterNot { it.id == record.id }
         saveRecords(next)
@@ -384,5 +332,79 @@ class RealDownloadStore(context: Context) {
 
     companion object {
         private const val KEY_RECORDS = "real_downloads_v1"
+
+        fun detectCategory(
+            url: String,
+            contentType: String? = null,
+            fileName: String? = null
+        ): MediaDownloadCategory {
+            val mime = contentType?.lowercase()?.trim().orEmpty()
+            val candidate = "${url.substringBefore('?').lowercase()} ${fileName?.lowercase().orEmpty()}"
+
+            return when {
+                mime.startsWith("video/") ||
+                    candidate.contains(".mp4") || candidate.contains(".mkv") ||
+                    candidate.contains(".webm") || candidate.contains(".mov") ||
+                    candidate.contains(".avi") || candidate.contains(".m3u8") -> MediaDownloadCategory.VIDEO
+
+                mime.startsWith("audio/") ||
+                    candidate.contains(".mp3") || candidate.contains(".m4a") ||
+                    candidate.contains(".wav") || candidate.contains(".aac") ||
+                    candidate.contains(".ogg") || candidate.contains(".flac") -> MediaDownloadCategory.AUDIO
+
+                mime.startsWith("image/") ||
+                    candidate.contains(".jpg") || candidate.contains(".jpeg") ||
+                    candidate.contains(".png") || candidate.contains(".webp") ||
+                    candidate.contains(".gif") -> MediaDownloadCategory.IMAGE
+
+                mime == "application/vnd.android.package-archive" ||
+                    candidate.contains(".apk") || candidate.contains(".xapk") -> MediaDownloadCategory.APP_APK
+
+                else -> MediaDownloadCategory.DOCUMENT
+            }
+        }
+
+        fun detectAutoQualityLabel(category: MediaDownloadCategory, url: String): String {
+            val lower = url.lowercase()
+            return when (category) {
+                MediaDownloadCategory.VIDEO -> when {
+                    lower.contains("6480") || lower.contains("12k") -> "12K تلقائي"
+                    lower.contains("4320") || lower.contains("8k") -> "8K تلقائي"
+                    lower.contains("2160") || lower.contains("4k") -> "4K تلقائي"
+                    lower.contains("1440") || lower.contains("2k") -> "2K تلقائي"
+                    lower.contains("1080") -> "1080p FHD تلقائي"
+                    lower.contains("720") -> "720p HD تلقائي"
+                    lower.contains("480") -> "480p تلقائي"
+                    lower.contains("360") -> "360p تلقائي"
+                    else -> "أعلى جودة تلقائياً"
+                }
+                MediaDownloadCategory.AUDIO -> when {
+                    lower.contains("320") -> "320kbps تلقائي"
+                    lower.contains("192") -> "192kbps تلقائي"
+                    else -> "نقاء صوتي تلقائي"
+                }
+                MediaDownloadCategory.IMAGE -> "الدقة الأصلية"
+                MediaDownloadCategory.APP_APK -> "الحزمة الأصلية"
+                MediaDownloadCategory.DOCUMENT -> "الملف الأصلي"
+            }
+        }
+
+        private fun sanitizeFileName(raw: String): String {
+            return raw.replace(Regex("[^a-zA-Z0-9._\\-\\u0600-\\u06FF]"), "_").take(90)
+                .ifBlank { "file_${System.currentTimeMillis()}" }
+        }
+
+        private fun uniqueTargetFile(dir: File, desiredName: String): File {
+            val base = desiredName.substringBeforeLast('.', desiredName)
+            val ext = desiredName.substringAfterLast('.', "")
+            var candidate = File(dir, desiredName)
+            var index = 1
+            while (candidate.exists()) {
+                val nextName = if (ext.isNotBlank()) "${base}_$index.$ext" else "${base}_$index"
+                candidate = File(dir, nextName)
+                index++
+            }
+            return candidate
+        }
     }
 }

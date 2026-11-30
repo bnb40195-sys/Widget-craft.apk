@@ -110,9 +110,9 @@ object AiImageWidgetAnalyzer {
 
         val detectedType: WidgetType = when {
             promptLower.contains("prayer") || promptLower.contains("islamic") || promptLower.contains("azan") || promptLower.contains("qibla") -> WidgetType.PRAYER_TIMES
-            promptLower.contains("quran") || promptLower.contains("audio") || promptLower.contains("sound") -> WidgetType.QURAN_AUDIO
+            promptLower.contains("quran") || promptLower.contains("audio") || promptLower.contains("sound") -> WidgetType.TV_QURAN_PLAYER
             promptLower.contains("analog") || promptLower.contains("dial") || promptLower.contains("clock hands") || promptLower.contains("عقارب") || promptLower.contains("رقاص") -> WidgetType.ANALOG_CLOCK
-            promptLower.contains("weather") || promptLower.contains("temp") || promptLower.contains("moon") || promptLower.contains("طقس") || promptLower.contains("حرارة") -> WidgetType.WEATHER_TEMP
+            promptLower.contains("weather") || promptLower.contains("temp") || promptLower.contains("moon") || promptLower.contains("طقس") || promptLower.contains("حرارة") -> WidgetType.WEATHER_FORECAST_PRO
             promptLower.contains("battery") || promptLower.contains("ram") || promptLower.contains("device") || promptLower.contains("بطارية") -> WidgetType.BATTERY_DEVICE
             promptLower.contains("shortcuts") || promptLower.contains("apps") || promptLower.contains("تطبيقات") || promptLower.contains("اختصارات") -> WidgetType.APP_SHORTCUTS
             promptLower.contains("counter") || promptLower.contains("tasbeeh") || promptLower.contains("تسبيح") -> WidgetType.HABIT_COUNTER
@@ -132,11 +132,11 @@ object AiImageWidgetAnalyzer {
         val name = when (detectedType) {
             WidgetType.DIGITAL_CLOCK -> "ويدجت رقمي مولد بالذكاء الاصطناعي"
             WidgetType.ANALOG_CLOCK -> "ساعة عقارب مستوحاة من الصورة"
-            WidgetType.WEATHER_TEMP -> "رادار الطقس والفلك المولد ذكياً"
+            WidgetType.WEATHER_FORECAST_PRO -> "رادار الطقس والتوقعات المولد ذكياً"
             WidgetType.PRAYER_TIMES -> "مواقيت صلاة وزخرفة مولدة بالذكاء"
             WidgetType.BATTERY_DEVICE -> "مراقب موارد الجهاز المستوحى ذكياً"
             WidgetType.APP_SHORTCUTS -> "شريط اختصارات مطابقة لألوان الصورة"
-            WidgetType.QURAN_AUDIO -> "مصحف صوتي بتصميم ذكي مطابق"
+            WidgetType.TV_QURAN_PLAYER -> "مشغل tvQuran بتصميم ذكي مطابق"
             WidgetType.HABIT_COUNTER -> "عداد إنجاز بتنسيق الصورة"
             else -> "ويدجت ذكي مخصص"
         }
@@ -222,7 +222,7 @@ object AiImageWidgetAnalyzer {
             promptDescription = "سماء ليلية فلكية ونجوم لامعة مع هلال القمر ودرجة الحرارة والرطوبة طبيعة بحتة",
             previewPrimaryColor = 0xFF2E1065,
             previewAccentColor = 0xFFA855F7,
-            targetType = WidgetType.WEATHER_TEMP,
+            targetType = WidgetType.WEATHER_FORECAST_PRO,
             targetTheme = WidgetTheme.COSMIC_VIOLET,
             targetSize = WidgetSize.MEDIUM_4x2
         ),
@@ -262,7 +262,7 @@ object AiImageWidgetAnalyzer {
             promptDescription = "ويدجت تلاوة القرآن الكريم بصوت الشيخ العفاسي مع أزرار تشغيل وإيقاف فورية",
             previewPrimaryColor = 0xFF064E3B,
             previewAccentColor = 0xFF34D399,
-            targetType = WidgetType.QURAN_AUDIO,
+            targetType = WidgetType.TV_QURAN_PLAYER,
             targetTheme = WidgetTheme.EMERALD_MINT,
             targetSize = WidgetSize.MEDIUM_4x2
         ),
@@ -309,6 +309,121 @@ object AiImageWidgetAnalyzer {
             styleDescription = "نمط ${preset.targetTheme.titleAr} مستخرج بدقة ذكاء اصطناعي ومفلتر بدون أي صور لذوات الأرواح.",
             isCleanHalalVerified = true,
             generatedConfig = config
+        )
+    }
+
+    /**
+     * Generates a live working WidgetConfig from either a user photo + prompt,
+     * OR directly from a text description / widget type / theme without requiring an image.
+     */
+    fun generateWidgetFromAi(
+        prompt: String,
+        selectedType: WidgetType? = null,
+        selectedTheme: WidgetTheme? = null,
+        backgroundImageUri: String? = null,
+        backgroundDimLevel: Float = 0.25f,
+        bitmap: Bitmap? = null
+    ): AiAnalysisResult {
+        val cleanPrompt = prompt.trim()
+        val pLower = cleanPrompt.lowercase()
+
+        val baseResult = if (bitmap != null) {
+            analyzeBitmap(bitmap, cleanPrompt)
+        } else {
+            val inferredTheme = selectedTheme ?: when {
+                pLower.contains("نيون") || pLower.contains("سايبر") || pLower.contains("neon") || pLower.contains("cyber") -> WidgetTheme.CYBER_NEON
+                pLower.contains("غروب") || pLower.contains("شفق") || pLower.contains("sunset") || pLower.contains("amber") -> WidgetTheme.SUNSET_BLAZE
+                pLower.contains("زمرد") || pLower.contains("أخضر") || pLower.contains("قرآن") || pLower.contains("emerald") -> WidgetTheme.EMERALD_MINT
+                pLower.contains("بنفسجي") || pLower.contains("قمر") || pLower.contains("فضاء") || pLower.contains("violet") -> WidgetTheme.COSMIC_VIOLET
+                pLower.contains("ذهب") || pLower.contains("إسلام") || pLower.contains("صلاة") || pLower.contains("gold") -> WidgetTheme.ROYAL_AMBER
+                pLower.contains("أبيض") || pLower.contains("فاتح") || pLower.contains("white") || pLower.contains("minimal") -> WidgetTheme.MINIMAL_WHITE
+                pLower.contains("زجاج") || pLower.contains("شفاف") || pLower.contains("glass") -> WidgetTheme.FROSTED_GLASS
+                else -> WidgetTheme.OLED_MIDNIGHT
+            }
+
+            val inferredType = selectedType ?: when {
+                pLower.contains("صلاة") || pLower.contains("أذان") || pLower.contains("prayer") -> WidgetType.PRAYER_TIMES
+                pLower.contains("هجر") || pLower.contains("تقويم هجري") || pLower.contains("hijri") -> WidgetType.ISLAMIC_CALENDAR_CARD
+                pLower.contains("قرآن") || pLower.contains("تلاوة") || pLower.contains("quran") -> WidgetType.TV_QURAN_PLAYER
+                pLower.contains("آية") || pLower.contains("ayah") -> WidgetType.DAILY_QURAN_AYAH
+                pLower.contains("تاريخ") || pLower.contains("حدث") || pLower.contains("history") -> WidgetType.TODAY_IN_HISTORY
+                pLower.contains("طقس") || pLower.contains("حرارة") || pLower.contains("weather") -> WidgetType.WEATHER_FORECAST_PRO
+                pLower.contains("عقارب") || pLower.contains("رقاص") || pLower.contains("analog") -> WidgetType.ANALOG_CLOCK
+                pLower.contains("بطارية") || pLower.contains("جهاز") || pLower.contains("battery") -> WidgetType.BATTERY_DEVICE
+                pLower.contains("تطبيقات") || pLower.contains("اختصارات") || pLower.contains("shortcut") -> WidgetType.APP_SHORTCUTS
+                pLower.contains("ملاحظة") || pLower.contains("مفكرة") || pLower.contains("note") -> WidgetType.QUICK_NOTES
+                pLower.contains("حكمة") || pLower.contains("عبارة") || pLower.contains("quote") -> WidgetType.DAILY_QUOTE
+                pLower.contains("تسبيح") || pLower.contains("عداد") || pLower.contains("counter") -> WidgetType.HABIT_COUNTER
+                pLower.contains("تقويم") || pLower.contains("شهر") || pLower.contains("calendar") -> WidgetType.CALENDAR_MINI
+                else -> WidgetType.DIGITAL_CLOCK
+            }
+
+            val inferredSize = when (inferredType) {
+                WidgetType.PRAYER_TIMES, WidgetType.ISLAMIC_CALENDAR_CARD, WidgetType.WEATHER_FORECAST_PRO -> WidgetSize.LARGE_4x4
+                WidgetType.APP_SHORTCUTS -> WidgetSize.WIDE_4x1
+                WidgetType.BATTERY_DEVICE, WidgetType.HABIT_COUNTER -> WidgetSize.SMALL_2x2
+                else -> WidgetSize.MEDIUM_4x2
+            }
+
+            val customNote = if (cleanPrompt.isNotBlank() && inferredType == WidgetType.QUICK_NOTES) cleanPrompt else "أكمل مهامك اليومية بثقة وتوكل على الله ✨"
+            val customQuote = if (cleanPrompt.isNotBlank() && inferredType == WidgetType.DAILY_QUOTE) cleanPrompt else "البدايات الصعبة تصنع النهايات العظيمة."
+            val widgetTitle = if (cleanPrompt.isNotBlank()) cleanPrompt.take(28) else "${inferredType.titleAr} (ذكي)"
+
+            val cfg = WidgetConfig(
+                id = UUID.randomUUID().toString(),
+                name = widgetTitle,
+                tagline = "مولد بالذكاء الاصطناعي",
+                type = inferredType,
+                theme = inferredTheme,
+                cornerRadiusDp = 24,
+                size = inferredSize,
+                showDate = true,
+                showBattery = true,
+                showSeconds = true,
+                noteContent = customNote,
+                quoteArabic = customQuote,
+                source = "AI_GENERATED"
+            )
+
+            AiAnalysisResult(
+                dominantColor = inferredTheme.primaryColor,
+                secondaryColor = inferredTheme.secondaryColor,
+                textColor = inferredTheme.textColor,
+                accentColor = inferredTheme.accentColor,
+                detectedTheme = inferredTheme,
+                detectedType = inferredType,
+                detectedSize = inferredSize,
+                widgetName = widgetTitle,
+                widgetTagline = "مولد بالذكاء الاصطناعي",
+                styleDescription = "تم توليد ويدجت ${inferredType.titleAr} بنمط ${inferredTheme.titleAr} خالٍ تماماً من صور ذوات الأرواح، وجاهز للتشغيل داخل التطبيق أو الشاشة الرئيسية.",
+                isCleanHalalVerified = true,
+                generatedConfig = cfg
+            )
+        }
+
+        val finalType = selectedType ?: baseResult.detectedType
+        val finalTheme = selectedTheme ?: baseResult.detectedTheme
+        val finalName = if (cleanPrompt.isNotBlank()) cleanPrompt.take(28) else finalType.titleAr
+        val hasImageBg = !backgroundImageUri.isNullOrBlank()
+        val finalConfig = baseResult.generatedConfig.copy(
+            name = finalName,
+            type = finalType,
+            theme = finalTheme,
+            customPrimaryColor = if (selectedTheme != null) null else baseResult.generatedConfig.customPrimaryColor,
+            customSecondaryColor = if (selectedTheme != null) null else baseResult.generatedConfig.customSecondaryColor,
+            customTextColor = if (hasImageBg) 0xFFFAFAFA else if (selectedTheme != null) finalTheme.textColor else baseResult.generatedConfig.customTextColor,
+            customBackgroundUri = backgroundImageUri,
+            backgroundDimLevel = backgroundDimLevel.coerceIn(0f, 0.85f),
+            noteContent = if (cleanPrompt.isNotBlank() && finalType == WidgetType.QUICK_NOTES) cleanPrompt else baseResult.generatedConfig.noteContent,
+            quoteArabic = if (cleanPrompt.isNotBlank() && finalType == WidgetType.DAILY_QUOTE) cleanPrompt else baseResult.generatedConfig.quoteArabic,
+            source = "AI_GENERATED"
+        )
+
+        return baseResult.copy(
+            detectedType = finalType,
+            detectedTheme = finalTheme,
+            widgetName = finalName,
+            generatedConfig = finalConfig
         )
     }
 

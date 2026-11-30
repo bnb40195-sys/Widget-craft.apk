@@ -187,6 +187,34 @@ fun AllWidgetsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // AI Widget Generator Entry Card
+            item {
+                Card(
+                    onClick = { viewModel.navigateTo(AppScreen.AiImageWidgetStudio) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2E1065).copy(alpha = 0.5f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFA855F7).copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFC084FC), modifier = Modifier.size(22.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("توليد ويدجت بالذكاء الاصطناعي ✨", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
+                                Text("بالصور أو بالوصف وتشغيله مثل ويدجات التطبيق", fontSize = 11.sp, color = Color(0xFFE9D5FF))
+                            }
+                        }
+                    }
+                }
+            }
+
             // Search Input
             item {
                 OutlinedTextField(

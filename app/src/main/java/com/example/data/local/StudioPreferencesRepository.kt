@@ -276,6 +276,10 @@ class StudioPreferencesRepository(private val context: Context) {
             obj.put("hour", a.hour)
             obj.put("minute", a.minute)
             obj.put("repeatMode", a.repeatMode)
+            obj.put("isDaily", a.isDaily)
+            val daysArr = JSONArray()
+            a.selectedDays.forEach { daysArr.put(it) }
+            obj.put("selectedDays", daysArr)
             obj.put("soundEnabled", a.soundEnabled)
             obj.put("soundId", a.soundId)
             obj.put("soundTitle", a.soundTitle)
@@ -327,13 +331,27 @@ class StudioPreferencesRepository(private val context: Context) {
             val list = mutableListOf<WidgetAlert>()
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
+                val repeat = obj.optString("repeatMode", "يومياً")
+                val isDailyVal = obj.optBoolean("isDaily", repeat == "يومياً")
+                val daysList = mutableListOf<Int>()
+                val daysArr = obj.optJSONArray("selectedDays")
+                if (daysArr != null) {
+                    for (d in 0 until daysArr.length()) {
+                        val dayVal = daysArr.optInt(d, -1)
+                        if (dayVal in 1..7) daysList.add(dayVal)
+                    }
+                } else if (isDailyVal) {
+                    daysList.addAll(listOf(1, 2, 3, 4, 5, 6, 7))
+                }
                 list.add(
                     WidgetAlert(
                         id = obj.getString("id"),
                         title = obj.getString("title"),
                         hour = obj.getInt("hour"),
                         minute = obj.getInt("minute"),
-                        repeatMode = obj.optString("repeatMode", "يومياً"),
+                        repeatMode = repeat,
+                        isDaily = isDailyVal,
+                        selectedDays = daysList,
                         soundEnabled = obj.optBoolean("soundEnabled", true),
                         soundId = obj.optString("soundId", "alert_sound"),
                         soundTitle = obj.optString("soundTitle", "رنين التنبيه 🔔"),

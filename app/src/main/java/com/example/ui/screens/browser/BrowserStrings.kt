@@ -118,7 +118,13 @@ data class BrowserStrings(
     val aiTabLabel: String,
     val searchPrivatelyHint: String,
     val askArnaAiHint: String,
-    val taglineText: String
+    val taglineText: String,
+    val defaultBrowserSectionTitle: String,
+    val defaultBrowserInAppLabel: String,
+    val defaultBrowserInAppDesc: String,
+    val defaultBrowserExternalLabel: String,
+    val defaultBrowserExternalDesc: String,
+    val systemDefaultBrowserBtn: String
 )
 
 fun browserStringsFor(language: BrowserLanguage): BrowserStrings {
@@ -237,9 +243,15 @@ fun browserStringsFor(language: BrowserLanguage): BrowserStrings {
             defaultWebTitle = "Arna Browser",
             searchTabLabel = "Search",
             aiTabLabel = "Arna ai",
-            searchPrivatelyHint = "Search privately",
+            searchPrivatelyHint = "Search the web...",
             askArnaAiHint = "Create, generate, or edit anything with Arna ai...",
-            taglineText = "Protection. Privacy. Peace of mind."
+            taglineText = "Protection. Privacy. Peace of mind.",
+            defaultBrowserSectionTitle = "Default Browser",
+            defaultBrowserInAppLabel = "In-App Browser (Arabic)",
+            defaultBrowserInAppDesc = "Open links directly inside the in-app browser",
+            defaultBrowserExternalLabel = "External System Browser",
+            defaultBrowserExternalDesc = "Open links using your device browser",
+            systemDefaultBrowserBtn = "Change System Default Browser"
         )
     } else {
         BrowserStrings(
@@ -356,9 +368,15 @@ fun browserStringsFor(language: BrowserLanguage): BrowserStrings {
             defaultWebTitle = "متصفح Arna",
             searchTabLabel = "بحث",
             aiTabLabel = "Arna ai",
-            searchPrivatelyHint = "ابحث بخصوصية",
+            searchPrivatelyHint = "ابحث في الويب...",
             askArnaAiHint = "اطلب من Arna ai صنع أو توليد أو تعديل أي شيء...",
-            taglineText = "حماية. خصوصية. راحة بال."
+            taglineText = "حماية. خصوصية. راحة بال.",
+            defaultBrowserSectionTitle = "المتصفح الافتراضي",
+            defaultBrowserInAppLabel = "المتصفح العربي (الداخلي)",
+            defaultBrowserInAppDesc = "فتح الروابط مباشرة داخل متصفح التطبيق باللغة العربية",
+            defaultBrowserExternalLabel = "المتصفح الخارجي (النظام)",
+            defaultBrowserExternalDesc = "فتح الروابط عبر متصفح الجهاز الخارجي",
+            systemDefaultBrowserBtn = "تعيين / تغيير متصفح الهاتف الافتراضي"
         )
     }
 }

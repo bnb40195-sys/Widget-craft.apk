@@ -111,6 +111,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // 1b. Check if opened to browse a URL inside the in-app Arabic browser
+        val browserUrlExtra = intent.getStringExtra("EXTRA_OPEN_BROWSER_URL")
+        if (!browserUrlExtra.isNullOrBlank()) {
+            viewModel.navigateTo(AppScreen.InAppBrowser(url = browserUrlExtra))
+            return
+        }
+
         // 2. Check if opened via SEND intent (shared text/json from outside)
         if (intent.action == Intent.ACTION_SEND) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -119,10 +126,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 3. Check if opened via VIEW intent (opening a .json or .widget file from file manager)
+        // 3. Check if opened via VIEW intent (http/https web links OR widget JSON files)
         if (intent.action == Intent.ACTION_VIEW) {
             val uri = intent.data
             if (uri != null) {
+                val scheme = uri.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") {
+                    viewModel.navigateTo(AppScreen.InAppBrowser(url = uri.toString()))
+                    return
+                }
                 try {
                     val stream = contentResolver.openInputStream(uri)
                     val content = stream?.bufferedReader()?.use { it.readText() }

@@ -57,7 +57,7 @@ object PopularAppPresets {
         AppShortcut(name = "الكاميرا", customLabel = "الكاميرا", packageName = "com.google.android.GoogleCamera", iconShape = IconShape.HEXAGON, iconColor = 0xFFF59E0B, iconSymbol = "Camera"),
         AppShortcut(name = "المتصفح كروم", customLabel = "Chrome", packageName = "com.android.chrome", iconShape = IconShape.ROUND, iconColor = 0xFF4285F4, iconSymbol = "Browser"),
         AppShortcut(name = "الملاحظات", customLabel = "ملاحظاتي", packageName = "com.google.android.keep", iconShape = IconShape.SQUIRCLE, iconColor = 0xFFEAB308, iconSymbol = "Notes"),
-        AppShortcut(name = "رابط ويب خارجي", customLabel = "موقع خارجي", externalUrl = "https://duckduckgo.com", iconShape = IconShape.ROUND, iconColor = 0xFF06B6D4, iconSymbol = "Browser"),
+        AppShortcut(name = "رابط ويب خارجي", customLabel = "موقع خارجي", externalUrl = "https://arna.com", iconShape = IconShape.ROUND, iconColor = 0xFF06B6D4, iconSymbol = "Browser"),
         AppShortcut(name = "الآلة الحاسبة", customLabel = "حاسبة", packageName = "com.google.android.calculator", iconShape = IconShape.ROUNDED_SQUARE, iconColor = 0xFF6366F1, iconSymbol = "Tools")
     )
 }
@@ -178,7 +178,9 @@ data class WidgetAlert(
     val title: String,
     val hour: Int,
     val minute: Int,
-    val repeatMode: String = "يومياً", // "يومياً", "مرة واحدة", "أيام العمل"
+    val repeatMode: String = "يومياً",
+    val isDaily: Boolean = true,
+    val selectedDays: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7),
     val soundEnabled: Boolean = true,
     val soundId: String = "alert_sound", // "alert_sound", "adhan_chime", "quran_recitation", "custom_phone_audio", "silent"
     val soundTitle: String = "رنين التنبيه 🔔",
@@ -196,6 +198,30 @@ data class WidgetAlert(
             val period = if (hour < 12) "ص" else "م"
             String.format(java.util.Locale.US, "%02d:%02d %s", h, minute, period)
         }
+    }
+
+    fun displayRepeatLabel(): String {
+        if (isDaily || selectedDays.size >= 7) return "يومياً"
+        if (selectedDays.isEmpty()) return repeatMode.ifBlank { "مرة واحدة" }
+        val dayNames = mapOf(
+            java.util.Calendar.SUNDAY to "الأحد",
+            java.util.Calendar.MONDAY to "الإثنين",
+            java.util.Calendar.TUESDAY to "الثلاثاء",
+            java.util.Calendar.WEDNESDAY to "الأربعاء",
+            java.util.Calendar.THURSDAY to "الخميس",
+            java.util.Calendar.FRIDAY to "الجمعة",
+            java.util.Calendar.SATURDAY to "السبت"
+        )
+        val ordered = listOf(
+            java.util.Calendar.SUNDAY,
+            java.util.Calendar.MONDAY,
+            java.util.Calendar.TUESDAY,
+            java.util.Calendar.WEDNESDAY,
+            java.util.Calendar.THURSDAY,
+            java.util.Calendar.FRIDAY,
+            java.util.Calendar.SATURDAY
+        ).filter { it in selectedDays }
+        return ordered.mapNotNull { dayNames[it] }.joinToString("، ")
     }
 
     val formattedTime: String

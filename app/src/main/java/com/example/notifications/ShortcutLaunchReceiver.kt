@@ -14,12 +14,22 @@ class ShortcutLaunchReceiver : BroadcastReceiver() {
         val symbolAction = intent.getStringExtra(EXTRA_SYMBOL_ACTION)
         val label = intent.getStringExtra(EXTRA_LABEL) ?: "التطبيق"
 
+        val browserSettings = com.example.data.browser.BrowserStorageManager(context).loadSettings()
+        val preferInAppBrowser = browserSettings.defaultBrowserTarget ==
+            com.example.data.browser.DefaultBrowserTarget.IN_APP_ARABIC
+
         var launchIntent: Intent? = null
 
         // Try external URL first if provided
         if (!externalUrl.isNullOrBlank()) {
             try {
-                launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))
+                launchIntent = if (preferInAppBrowser) {
+                    Intent(context, com.example.MainActivity::class.java).apply {
+                        putExtra("EXTRA_OPEN_BROWSER_URL", externalUrl)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))
+                }
             } catch (e: Exception) {
                 // fallback
             }
@@ -36,7 +46,19 @@ class ShortcutLaunchReceiver : BroadcastReceiver() {
                 "Phone" -> Intent(Intent.ACTION_DIAL)
                 "Chat" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
                 "Camera" -> Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                "Browser" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://duckduckgo.com"))
+                "Browser" -> if (preferInAppBrowser) {
+                    Intent(context, com.example.MainActivity::class.java).apply {
+                        putExtra(
+                            "EXTRA_OPEN_BROWSER_URL",
+                            browserSettings.defaultEngine.homeUrlFor(browserSettings.language)
+                        )
+                    }
+                } else {
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(browserSettings.defaultEngine.homeUrlFor(browserSettings.language))
+                    )
+                }
                 "Notes" -> Intent(Intent.ACTION_CREATE_NOTE)
                 "Tools" -> Intent(android.provider.Settings.ACTION_SETTINGS)
                 else -> null

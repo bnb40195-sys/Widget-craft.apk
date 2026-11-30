@@ -5,12 +5,14 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,15 +24,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
@@ -45,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,8 +58,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -72,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.WidgetAlert
+import com.example.device.IslamicTimeCalculator
 import com.example.ui.MainViewModel
 import com.example.ui.components.OfflineStatusBadge
 import com.example.ui.theme.DarkBackground
@@ -81,6 +91,7 @@ import com.example.ui.theme.DarkSurfaceVariant
 import com.example.ui.theme.PrimaryCyan
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.util.Calendar
 
 data class AlertSoundPreset(
     val id: String,
@@ -97,6 +108,83 @@ val availableAlertSounds = listOf(
     AlertSoundPreset("silent", "صامت (اهتزاز فقط)", "🔕", null)
 )
 
+private val weekDaysArabic = listOf(
+    Calendar.SUNDAY to "الأحد",
+    Calendar.MONDAY to "الإثنين",
+    Calendar.TUESDAY to "الثلاثاء",
+    Calendar.WEDNESDAY to "الأربعاء",
+    Calendar.THURSDAY to "الخميس",
+    Calendar.FRIDAY to "الجمعة",
+    Calendar.SATURDAY to "السبت"
+)
+
+private data class IslamicAlertPresetItem(
+    val id: String,
+    val title: String,
+    val hour: Int,
+    val minute: Int,
+    val soundId: String,
+    val isDaily: Boolean,
+    val days: List<Int>,
+    val categoryLabel: String
+)
+
+private fun parseHm(hm: String): Pair<Int, Int> {
+    val parts = hm.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 5
+    val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+    return h to m
+}
+
+private fun subtractMinutes(hour: Int, minute: Int, deltaMinutes: Int): Pair<Int, Int> {
+    val total = ((hour * 60 + minute - deltaMinutes) % 1440 + 1440) % 1440
+    return (total / 60) to (total % 60)
+}
+
+private fun buildIslamicAlertPresets(): List<IslamicAlertPresetItem> {
+    val schedule = IslamicTimeCalculator.calculatePrayerTimes()
+    val (fajrH, fajrM) = parseHm(schedule.fajr)
+    val (dhuhrH, dhuhrM) = parseHm(schedule.dhuhr)
+    val (asrH, asrM) = parseHm(schedule.asr)
+    val (maghribH, maghribM) = parseHm(schedule.maghrib)
+    val (ishaH, ishaM) = parseHm(schedule.isha)
+    val (suhoorH, suhoorM) = subtractMinutes(fajrH, fajrM, 45)
+    val allDays = listOf(1, 2, 3, 4, 5, 6, 7)
+
+    return listOf(
+        IslamicAlertPresetItem("fajr", "صلاة الفجر 🕌", fajrH, fajrM, "adhan_chime", true, allDays, "الصلاة"),
+        IslamicAlertPresetItem("dhuhr", "صلاة الظهر 🕌", dhuhrH, dhuhrM, "adhan_chime", true, allDays, "الصلاة"),
+        IslamicAlertPresetItem("asr", "صلاة العصر 🕌", asrH, asrM, "adhan_chime", true, allDays, "الصلاة"),
+        IslamicAlertPresetItem("maghrib", "صلاة المغرب 🕌", maghribH, maghribM, "adhan_chime", true, allDays, "الصلاة"),
+        IslamicAlertPresetItem("isha", "صلاة العشاء 🕌", ishaH, ishaM, "adhan_chime", true, allDays, "الصلاة"),
+        IslamicAlertPresetItem("suhoor", "وقت السحور 🌙", suhoorH, suhoorM, "quran_recitation", true, allDays, "السحور"),
+        IslamicAlertPresetItem(
+            "fasting_mon_thu",
+            "صيام الإثنين والخميس 🤲",
+            suhoorH,
+            suhoorM,
+            "adhan_chime",
+            false,
+            listOf(Calendar.MONDAY, Calendar.THURSDAY),
+            "الصيام"
+        ),
+        IslamicAlertPresetItem("iftar", "إفطار الصائم 🌅", maghribH, maghribM, "adhan_chime", true, allDays, "الصيام"),
+        IslamicAlertPresetItem("morning_adhkar", "أذكار الصباح ☀️", 6, 30, "quran_recitation", true, allDays, "الأذكار"),
+        IslamicAlertPresetItem("evening_adhkar", "أذكار المساء 🌆", 17, 15, "quran_recitation", true, allDays, "الأذكار"),
+        IslamicAlertPresetItem("qiyam", "قيام الليل ✨", 3, 30, "quran_recitation", true, allDays, "عبادات"),
+        IslamicAlertPresetItem(
+            "friday_hour",
+            "ساعة الاستجابة يوم الجمعة 🕌",
+            17,
+            0,
+            "quran_recitation",
+            false,
+            listOf(Calendar.FRIDAY),
+            "الجمعة"
+        )
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertsStudioScreen(
@@ -110,6 +198,7 @@ fun AlertsStudioScreen(
     val alerts by viewModel.alerts.collectAsState()
     val is24HourFormat by viewModel.is24HourFormat.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    val islamicPresets = remember { buildIslamicAlertPresets() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -119,13 +208,13 @@ fun AlertsStudioScreen(
                 title = {
                     Column {
                         Text(
-                            text = "تنبيهات وتذكيرات الويدجات",
+                            text = "التنبيهات والأذان والصيام",
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "منبهات وتذكيرات مهام مخصصة",
+                            text = "تخصيص الأيام، أوقات الصلاة، السحور والصيام",
                             fontSize = 11.sp,
                             color = PrimaryCyan
                         )
@@ -136,7 +225,7 @@ fun AlertsStudioScreen(
                         onClick = { viewModel.navigateBack() },
                         modifier = Modifier.testTag("btn_back_alerts")
                     ) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", tint = TextPrimary)
                     }
                 },
                 actions = {
@@ -228,6 +317,7 @@ fun AlertsStudioScreen(
                 }
             }
 
+            // Updated Info Card (without manual typing mention)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -256,17 +346,133 @@ fun AlertsStudioScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "تنبيهات مع أصوات اختيارية والاهتزاز",
+                                text = "تنبيهات مخصصة بالأيام والأصوات",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "يمكنك كتابة التوقيت يدوياً واختيار صوت الأذان أو التنبيه وتعمل التنبيهات حتى عند إغلاق التطبيق.",
+                                text = "اختر التوقيت وأيام الأسبوع أو يومياً، واختر صوت الأذان أو التنبيه وتعمل التنبيهات حتى عند إغلاق التطبيق.",
                                 fontSize = 11.sp,
                                 color = TextSecondary,
                                 lineHeight = 16.sp
                             )
+                        }
+                    }
+                }
+            }
+
+            // Islamic & Spiritual Alert Presets Section (Prayer Times, Suhoor, Fasting, Adhkar)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Mosque,
+                                    contentDescription = null,
+                                    tint = Color(0xFF34D399),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "أوقات الصلاة والسحور والصيام 🕌",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary
+                                )
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    islamicPresets.take(5).forEach { p ->
+                                        val sound = availableAlertSounds.find { it.id == p.soundId } ?: availableAlertSounds[1]
+                                        viewModel.addOrUpdateAlert(
+                                            WidgetAlert(
+                                                id = "preset_${p.id}",
+                                                title = p.title,
+                                                hour = p.hour,
+                                                minute = p.minute,
+                                                repeatMode = "يومياً",
+                                                isDaily = true,
+                                                selectedDays = p.days,
+                                                soundEnabled = true,
+                                                soundId = sound.id,
+                                                soundTitle = "${sound.iconDesc} ${sound.title}"
+                                            )
+                                        )
+                                    }
+                                    viewModel.showToast("تمت إضافة مواقيت الصلوات الخمس يومياً 🕌")
+                                }
+                            ) {
+                                Text("إضافة الصلوات الخمس", fontSize = 11.sp, color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            islamicPresets.forEach { preset ->
+                                val timeFormatted = WidgetAlert(
+                                    title = preset.title,
+                                    hour = preset.hour,
+                                    minute = preset.minute
+                                ).formatTime(is24HourFormat)
+
+                                Surface(
+                                    onClick = {
+                                        val sound = availableAlertSounds.find { it.id == preset.soundId } ?: availableAlertSounds[0]
+                                        viewModel.addOrUpdateAlert(
+                                            WidgetAlert(
+                                                title = preset.title,
+                                                hour = preset.hour,
+                                                minute = preset.minute,
+                                                repeatMode = if (preset.isDaily) "يومياً" else "مخصص",
+                                                isDaily = preset.isDaily,
+                                                selectedDays = preset.days,
+                                                soundEnabled = true,
+                                                soundId = sound.id,
+                                                soundTitle = "${sound.iconDesc} ${sound.title}"
+                                            )
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = DarkSurfaceVariant,
+                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = preset.title,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            text = "$timeFormatted • ${if (preset.isDaily) "يومياً" else preset.categoryLabel}",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF34D399)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -303,10 +509,11 @@ fun AlertsStudioScreen(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = alert.repeatMode,
-                                        fontSize = 11.sp,
+                                        text = alert.displayRepeatLabel(),
+                                        fontSize = 10.sp,
                                         color = TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        maxLines = 2
                                     )
                                 }
                             }
@@ -345,7 +552,7 @@ fun AlertsStudioScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = "Test Alert",
+                                    contentDescription = "اختبار التنبيه",
                                     tint = PrimaryCyan,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -357,7 +564,7 @@ fun AlertsStudioScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete",
+                                    contentDescription = "حذف",
                                     tint = Color(0xFFEF4444),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -384,10 +591,10 @@ fun AlertsStudioScreen(
         }
     }
 
-    // Add Alert Dialog with Manual Typing & Sound Selector
     if (showAddDialog) {
         AddAlertDialog(
             is24Hour = is24HourFormat,
+            presets = islamicPresets,
             onDismiss = { showAddDialog = false },
             onSave = { alert ->
                 viewModel.addOrUpdateAlert(alert)
@@ -397,20 +604,23 @@ fun AlertsStudioScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AddAlertDialog(
+private fun AddAlertDialog(
     is24Hour: Boolean,
+    presets: List<IslamicAlertPresetItem>,
     onDismiss: () -> Unit,
     onSave: (WidgetAlert) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("تذكير جديد") }
-    var hour by remember { mutableIntStateOf(8) }
+    var hour by remember { mutableIntStateOf(5) }
     var minute by remember { mutableIntStateOf(30) }
-    var manualTimeText by remember { mutableStateOf("08:30") }
-    var repeatMode by remember { mutableStateOf("يومياً") }
+    var isDaily by remember { mutableStateOf(true) }
+    var selectedDays by remember { mutableStateOf(listOf(1, 2, 3, 4, 5, 6, 7)) }
     var vibrate by remember { mutableStateOf(true) }
     var selectedSound by remember { mutableStateOf(availableAlertSounds[0]) }
+    var showTimePickerDialog by remember { mutableStateOf(false) }
 
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var isPreviewing by remember { mutableStateOf(false) }
@@ -440,7 +650,7 @@ fun AddAlertDialog(
                 mp.start()
                 isPreviewing = true
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             isPreviewing = false
         }
     }
@@ -469,34 +679,6 @@ fun AddAlertDialog(
         }
     }
 
-    fun updateFromManualInput(input: String) {
-        manualTimeText = input
-        val clean = input.trim()
-        val isPm = clean.contains("م") || clean.lowercase().contains("pm")
-        val isAm = clean.contains("ص") || clean.lowercase().contains("am")
-        val digits = clean.replace("[^0-9:]".toRegex(), "")
-
-        if (digits.contains(":")) {
-            val parts = digits.split(":")
-            val h = parts.getOrNull(0)?.toIntOrNull()
-            val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
-            if (h != null) {
-                var finalHour = h
-                if (isPm && finalHour < 12) finalHour += 12
-                if (isAm && finalHour == 12) finalHour = 0
-                hour = finalHour.coerceIn(0, 23)
-                minute = m.coerceIn(0, 59)
-            }
-        } else if (digits.length in 3..4) {
-            val h = digits.substring(0, digits.length - 2).toIntOrNull()
-            val m = digits.substring(digits.length - 2).toIntOrNull() ?: 0
-            if (h != null) {
-                hour = h.coerceIn(0, 23)
-                minute = m.coerceIn(0, 59)
-            }
-        }
-    }
-
     AlertDialog(
         onDismissRequest = {
             stopPreview()
@@ -506,13 +688,13 @@ fun AddAlertDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Alarm, contentDescription = null, tint = PrimaryCyan)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("إضافة تنبيه وتوقيت مخصص", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("إضافة تنبيه وتخصيص الأيام", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
         text = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
                     OutlinedTextField(
@@ -524,126 +706,198 @@ fun AddAlertDialog(
                     )
                 }
 
-                // Manual Time Input by Typing
+                // Prayer, Suhoor, Fasting & Adhkar Quick Selectors
                 item {
                     Text(
-                        text = "✍️ كتابة التوقيت يدوياً (اختياري بكتابة):",
+                        text = "قوالب الصلاة والسحور والصيام:",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = PrimaryCyan
+                        color = Color(0xFF34D399)
                     )
-                    OutlinedTextField(
-                        value = manualTimeText,
-                        onValueChange = { updateFromManualInput(it) },
-                        label = { Text("اكتب الوقت (مثال: 14:30 أو 08:15 أو 2:30 م)") },
-                        placeholder = { Text("14:30 أو 08:30 ص") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // Numeric Hour & Minute Pickers with Live Formatted Preview
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("معاينة الوقت المحدد:", fontSize = 11.sp, color = TextSecondary)
-                                Surface(
-                                    color = PrimaryCyan.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    val formatted = if (is24Hour) {
-                                        String.format(java.util.Locale.US, "%02d:%02d (24س)", hour, minute)
-                                    } else {
-                                        val h = if (hour == 0) 12 else if (hour > 12) hour - 12 else hour
-                                        val p = if (hour < 12) "ص" else "م"
-                                        String.format(java.util.Locale.US, "%02d:%02d %s (12س)", h, minute, p)
-                                    }
-                                    Text(
-                                        text = formatted,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = PrimaryCyan,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = hour.toString(),
-                                    onValueChange = {
-                                        val newH = (it.toIntOrNull() ?: 0).coerceIn(0, 23)
-                                        hour = newH
-                                        manualTimeText = String.format(java.util.Locale.US, "%02d:%02d", newH, minute)
-                                    },
-                                    label = { Text("الساعة (0-23)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                OutlinedTextField(
-                                    value = minute.toString(),
-                                    onValueChange = {
-                                        val newM = (it.toIntOrNull() ?: 0).coerceIn(0, 59)
-                                        minute = newM
-                                        manualTimeText = String.format(java.util.Locale.US, "%02d:%02d", hour, newM)
-                                    },
-                                    label = { Text("الدقيقة (0-59)") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Quick Times 1-Tap Chips
-                item {
-                    Text("أوقات سريعة بنقرة واحدة:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryCyan)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(
-                            Triple("الفجر 05:00", 5, 0),
-                            Triple("الظهر 12:30", 12, 30),
-                            Triple("المغرب 18:15", 18, 15),
-                            Triple("العشاء 20:00", 20, 0)
-                        ).forEach { (label, h, m) ->
+                        presets.forEach { preset ->
                             FilterChip(
-                                selected = hour == h && minute == m,
+                                selected = title == preset.title && hour == preset.hour && minute == preset.minute,
                                 onClick = {
-                                    hour = h
-                                    minute = m
-                                    manualTimeText = String.format(java.util.Locale.US, "%02d:%02d", h, m)
+                                    title = preset.title
+                                    hour = preset.hour
+                                    minute = preset.minute
+                                    isDaily = preset.isDaily
+                                    selectedDays = preset.days
+                                    availableAlertSounds.find { it.id == preset.soundId }?.let {
+                                        selectedSound = it
+                                    }
                                 },
-                                label = { Text(label, fontSize = 10.sp) },
+                                label = { Text(preset.title, fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryCyan.copy(alpha = 0.25f)
+                                    selectedContainerColor = Color(0xFF10B981).copy(alpha = 0.25f)
                                 )
                             )
                         }
                     }
                 }
 
-                // Optional Sound Selector
+                // Visual Time Selector (Clock Dialog + Stepper Controls, NO manual typing)
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            val formattedTime = WidgetAlert(
+                                title = "",
+                                hour = hour,
+                                minute = minute
+                            ).formatTime(is24Hour)
+
+                            Text(
+                                text = formattedTime,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 28.sp,
+                                color = PrimaryCyan
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // Hour stepper
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("الساعة", fontSize = 11.sp, color = TextSecondary)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { hour = (hour + 23) % 24 }) {
+                                            Icon(Icons.Default.Remove, contentDescription = "إنقاص الساعة", tint = PrimaryCyan)
+                                        }
+                                        Text(
+                                            text = String.format(java.util.Locale.US, "%02d", hour),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            color = TextPrimary
+                                        )
+                                        IconButton(onClick = { hour = (hour + 1) % 24 }) {
+                                            Icon(Icons.Default.Add, contentDescription = "زيادة الساعة", tint = PrimaryCyan)
+                                        }
+                                    }
+                                }
+
+                                // Minute stepper
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("الدقيقة", fontSize = 11.sp, color = TextSecondary)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { minute = (minute + 59) % 60 }) {
+                                            Icon(Icons.Default.Remove, contentDescription = "إنقاص الدقيقة", tint = PrimaryCyan)
+                                        }
+                                        Text(
+                                            text = String.format(java.util.Locale.US, "%02d", minute),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            color = TextPrimary
+                                        )
+                                        IconButton(onClick = { minute = (minute + 1) % 60 }) {
+                                            Icon(Icons.Default.Add, contentDescription = "زيادة الدقيقة", tint = PrimaryCyan)
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { showTimePickerDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.6f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Schedule, contentDescription = null, tint = PrimaryCyan, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("اختيار الوقت من الساعة", color = PrimaryCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Custom Days of the Week & Daily Selection
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "تخصيص الأيام:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryCyan
+                        )
+
+                        FilterChip(
+                            selected = isDaily,
+                            onClick = {
+                                if (isDaily) {
+                                    isDaily = false
+                                    if (selectedDays.size >= 7) {
+                                        selectedDays = listOf(Calendar.FRIDAY)
+                                    }
+                                } else {
+                                    isDaily = true
+                                    selectedDays = listOf(1, 2, 3, 4, 5, 6, 7)
+                                }
+                            },
+                            label = { Text("يومياً (طوال الأسبوع)", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryCyan.copy(alpha = 0.25f),
+                                selectedLabelColor = PrimaryCyan
+                            )
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            weekDaysArabic.forEach { (dayConst, dayName) ->
+                                val isChecked = isDaily || selectedDays.contains(dayConst)
+                                FilterChip(
+                                    selected = isChecked,
+                                    onClick = {
+                                        val updated = if (isDaily) {
+                                            weekDaysArabic.map { it.first }.filterNot { it == dayConst }
+                                        } else if (selectedDays.contains(dayConst)) {
+                                            val remaining = selectedDays.filterNot { it == dayConst }
+                                            remaining.ifEmpty { listOf(dayConst) }
+                                        } else {
+                                            selectedDays + dayConst
+                                        }
+                                        selectedDays = updated
+                                        isDaily = updated.size >= 7
+                                    },
+                                    label = { Text(dayName, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PrimaryCyan.copy(alpha = 0.25f),
+                                        selectedLabelColor = PrimaryCyan
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Sound Selector
                 item {
                     Text(
-                        text = "🔊 صوت التنبيه الاختياري:",
+                        text = "🔊 صوت التنبيه:",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = PrimaryCyan
@@ -694,7 +948,7 @@ fun AddAlertDialog(
                                         ) {
                                             Icon(
                                                 imageVector = if (isPreviewing && selectedSound.id == sound.id) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                                contentDescription = "Preview Sound",
+                                                contentDescription = "معاينة الصوت",
                                                 tint = if (isSelected) PrimaryCyan else TextSecondary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -704,7 +958,6 @@ fun AddAlertDialog(
                             }
                         }
 
-                        // Upload Audio from Phone button
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFF1E293B),
@@ -722,28 +975,8 @@ fun AddAlertDialog(
                             ) {
                                 Icon(Icons.Default.VolumeUp, contentDescription = null, tint = PrimaryCyan, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("📁 رفع صوت مخصص من ذاكرة الهاتف (MP3/WAV)", color = PrimaryCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("📁 رفع صوت مخصص من الهاتف (MP3/WAV)", color = PrimaryCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                        }
-                    }
-                }
-
-                // Repeat Mode
-                item {
-                    Text("التكرار:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryCyan)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("يومياً", "مرة واحدة", "أيام العمل").forEach { rep ->
-                            FilterChip(
-                                selected = repeatMode == rep,
-                                onClick = { repeatMode = rep },
-                                label = { Text(rep, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryCyan.copy(alpha = 0.25f)
-                                )
-                            )
                         }
                     }
                 }
@@ -772,11 +1005,14 @@ fun AddAlertDialog(
             Button(
                 onClick = {
                     stopPreview()
+                    val repeatText = if (isDaily || selectedDays.size >= 7) "يومياً" else "أيام مخصصة"
                     val alert = WidgetAlert(
-                        title = title,
+                        title = title.ifBlank { "تنبيه" },
                         hour = hour,
                         minute = minute,
-                        repeatMode = repeatMode,
+                        repeatMode = repeatText,
+                        isDaily = isDaily,
+                        selectedDays = if (isDaily) listOf(1, 2, 3, 4, 5, 6, 7) else selectedDays,
                         vibrateEnabled = vibrate,
                         soundEnabled = selectedSound.id != "silent",
                         soundId = selectedSound.id,
@@ -800,4 +1036,49 @@ fun AddAlertDialog(
         },
         containerColor = DarkSurface
     )
+
+    if (showTimePickerDialog) {
+        val pickerState = rememberTimePickerState(
+            initialHour = hour,
+            initialMinute = minute,
+            is24Hour = is24Hour
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePickerDialog = false },
+            containerColor = DarkSurface,
+            title = { Text("اختيار توقيت التنبيه", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TimePicker(
+                        state = pickerState,
+                        colors = TimePickerDefaults.colors(
+                            clockDialColor = DarkSurfaceVariant,
+                            selectorColor = PrimaryCyan,
+                            timeSelectorSelectedContainerColor = PrimaryCyan.copy(alpha = 0.25f),
+                            timeSelectorSelectedContentColor = PrimaryCyan,
+                            timeSelectorUnselectedContainerColor = DarkSurfaceVariant,
+                            timeSelectorUnselectedContentColor = TextPrimary
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        hour = pickerState.hour
+                        minute = pickerState.minute
+                        showTimePickerDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryCyan)
+                ) {
+                    Text("تأكيد", color = DarkBackground, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePickerDialog = false }) {
+                    Text("إلغاء", color = TextSecondary)
+                }
+            }
+        )
+    }
 }

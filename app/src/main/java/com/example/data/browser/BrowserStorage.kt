@@ -20,6 +20,16 @@ enum class BrowserLanguage(val code: String, val nativeLabel: String) {
     }
 }
 
+enum class DefaultBrowserTarget(val id: String) {
+    IN_APP_ARABIC("in_app_arabic"),
+    EXTERNAL_SYSTEM("external_system");
+
+    companion object {
+        fun fromId(id: String?): DefaultBrowserTarget =
+            entries.firstOrNull { it.id == id } ?: IN_APP_ARABIC
+    }
+}
+
 enum class BrowserSearchEngine(
     val id: String,
     val titleAr: String,
@@ -28,8 +38,9 @@ enum class BrowserSearchEngine(
     val searchUrl: String,
     val homeUrl: String
 ) {
-    DUCKDUCKGO("duckduckgo", "Arna (خصوصية)", "Arna (Privacy)", "🛡️", "https://duckduckgo.com/?q=", "https://duckduckgo.com"),
-    BING("bing", "Bing Search", "Bing Search", "🔎", "https://www.bing.com/search?q=", "https://www.bing.com"),
+    DUCKDUCKGO("duckduckgo", "Arna (بحث)", "Arna (Search)", "🛡️", "https://arna.com/?q=", "https://arna.com"),
+    GOOGLE("google", "جوجل (العربية)", "Google Search", "🌐", "https://www.google.com/search?hl=ar&q=", "https://www.google.com/?hl=ar"),
+    BING("bing", "بينج (العربية)", "Bing Search", "🔎", "https://www.bing.com/search?q=", "https://www.bing.com"),
     WIKIPEDIA("wikipedia", "ويكيبيديا الموسوعة", "Wikipedia", "📚", "https://ar.wikipedia.org/w/index.php?search=", "https://ar.wikipedia.org"),
     QURAN("quran", "البحث في القرآن", "Quran Search", "📖", "https://quran.com/search?q=", "https://quran.com");
 
@@ -40,9 +51,14 @@ enum class BrowserSearchEngine(
         val encoded = Uri.encode(query)
         return when (this) {
             DUCKDUCKGO -> if (language == BrowserLanguage.ARABIC) {
-                "https://duckduckgo.com/?q=$encoded&kl=xa-ar&kad=ar_SA&ia=web"
+                "https://arna.com/?q=$encoded&kl=xa-ar&kad=ar_SA&ia=web"
             } else {
-                "https://duckduckgo.com/?q=$encoded&kl=us-en&kad=en_US&ia=web"
+                "https://arna.com/?q=$encoded&kl=us-en&kad=en_US&ia=web"
+            }
+            GOOGLE -> if (language == BrowserLanguage.ARABIC) {
+                "https://www.google.com/search?q=$encoded&hl=ar&lr=lang_ar"
+            } else {
+                "https://www.google.com/search?q=$encoded&hl=en"
             }
             BING -> if (language == BrowserLanguage.ARABIC) {
                 "https://www.bing.com/search?q=$encoded&setlang=ar&cc=SA"
@@ -64,9 +80,14 @@ enum class BrowserSearchEngine(
 
     fun homeUrlFor(language: BrowserLanguage): String = when (this) {
         DUCKDUCKGO -> if (language == BrowserLanguage.ARABIC) {
-            "https://duckduckgo.com/?kl=xa-ar&kad=ar_SA"
+            "https://arna.com/?kl=xa-ar&kad=ar_SA"
         } else {
-            "https://duckduckgo.com/?kl=us-en&kad=en_US"
+            "https://arna.com/?kl=us-en&kad=en_US"
+        }
+        GOOGLE -> if (language == BrowserLanguage.ARABIC) {
+            "https://www.google.com/?hl=ar"
+        } else {
+            "https://www.google.com/?hl=en"
         }
         BING -> if (language == BrowserLanguage.ARABIC) {
             "https://www.bing.com/?setlang=ar&cc=SA"
@@ -87,7 +108,37 @@ enum class BrowserSearchEngine(
 
     companion object {
         fun fromId(id: String?): BrowserSearchEngine =
-            entries.firstOrNull { it.id == id } ?: DUCKDUCKGO
+            if (id == "arna") DUCKDUCKGO else entries.firstOrNull { it.id == id } ?: DUCKDUCKGO
+
+        fun isArnaSearchHost(host: String?): Boolean {
+            val h = host?.lowercase() ?: return false
+            return h == "arna.com" || h.endsWith(".arna.com") ||
+                h == "duckduckgo.com" || h.endsWith(".duckduckgo.com")
+        }
+
+        fun toArnaDisplayUrl(url: String): String {
+            if (url.isBlank()) return url
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return url
+            val host = uri.host?.lowercase() ?: return url
+            return if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) {
+                val mappedHost = if (host == "duckduckgo.com") "arna.com" else host.replace("duckduckgo.com", "arna.com")
+                uri.buildUpon().authority(mappedHost).build().toString()
+            } else {
+                url
+            }
+        }
+
+        fun toSearchBackendUrl(url: String): String {
+            if (url.isBlank()) return url
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return url
+            val host = uri.host?.lowercase() ?: return url
+            return if (host == "arna.com" || host.endsWith(".arna.com")) {
+                val mappedHost = if (host == "arna.com") "duckduckgo.com" else host.replace("arna.com", "duckduckgo.com")
+                uri.buildUpon().authority(mappedHost).build().toString()
+            } else {
+                url
+            }
+        }
 
         fun buildLanguageHeaders(language: BrowserLanguage): Map<String, String> =
             if (language == BrowserLanguage.ARABIC) {
@@ -100,10 +151,15 @@ enum class BrowserSearchEngine(
             val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return url
             val host = uri.host?.lowercase() ?: return url
             return when {
-                host.contains("duckduckgo.com") -> {
+                isArnaSearchHost(host) -> {
                     val kl = if (language == BrowserLanguage.ARABIC) "xa-ar" else "us-en"
                     val kad = if (language == BrowserLanguage.ARABIC) "ar_SA" else "en_US"
-                    val builder = uri.buildUpon().clearQuery()
+                    val displayHost = if (host.contains("duckduckgo.com")) {
+                        host.replace("duckduckgo.com", "arna.com")
+                    } else {
+                        host
+                    }
+                    val builder = uri.buildUpon().authority(displayHost).clearQuery()
                     for (name in uri.queryParameterNames) {
                         if (name != "kl" && name != "kad") {
                             uri.getQueryParameter(name)?.let { builder.appendQueryParameter(name, it) }
@@ -124,6 +180,20 @@ enum class BrowserSearchEngine(
                     }
                     builder.appendQueryParameter("setlang", setlang)
                     builder.appendQueryParameter("cc", cc)
+                    builder.build().toString()
+                }
+                host.contains("google.com") -> {
+                    val hl = if (language == BrowserLanguage.ARABIC) "ar" else "en"
+                    val builder = uri.buildUpon().clearQuery()
+                    for (name in uri.queryParameterNames) {
+                        if (name != "hl" && name != "lr") {
+                            uri.getQueryParameter(name)?.let { builder.appendQueryParameter(name, it) }
+                        }
+                    }
+                    builder.appendQueryParameter("hl", hl)
+                    if (language == BrowserLanguage.ARABIC) {
+                        builder.appendQueryParameter("lr", "lang_ar")
+                    }
                     builder.build().toString()
                 }
                 host.endsWith("wikipedia.org") -> {
@@ -165,6 +235,7 @@ data class BrowserDownloadOperation(
 data class BrowserSettingsConfig(
     val language: BrowserLanguage = BrowserLanguage.ARABIC,
     val defaultEngine: BrowserSearchEngine = BrowserSearchEngine.DUCKDUCKGO,
+    val defaultBrowserTarget: DefaultBrowserTarget = DefaultBrowserTarget.IN_APP_ARABIC,
     val javaScriptEnabled: Boolean = true,
     val desktopMode: Boolean = false,
     val privateMode: Boolean = false,
@@ -183,6 +254,7 @@ class BrowserStorageManager(context: Context) {
         private const val KEY_DOWNLOADS = "downloads_json"
         private const val KEY_LANGUAGE = "pref_browser_language"
         private const val KEY_ENGINE = "pref_engine"
+        private const val KEY_DEFAULT_BROWSER_TARGET = "pref_default_browser_target"
         private const val KEY_JS = "pref_js"
         private const val KEY_DESKTOP = "pref_desktop"
         private const val KEY_PRIVATE = "pref_private"
@@ -195,6 +267,9 @@ class BrowserStorageManager(context: Context) {
         return BrowserSettingsConfig(
             language = BrowserLanguage.fromCode(prefs.getString(KEY_LANGUAGE, BrowserLanguage.ARABIC.code)),
             defaultEngine = BrowserSearchEngine.fromId(prefs.getString(KEY_ENGINE, BrowserSearchEngine.DUCKDUCKGO.id)),
+            defaultBrowserTarget = DefaultBrowserTarget.fromId(
+                prefs.getString(KEY_DEFAULT_BROWSER_TARGET, DefaultBrowserTarget.IN_APP_ARABIC.id)
+            ),
             javaScriptEnabled = prefs.getBoolean(KEY_JS, true),
             desktopMode = prefs.getBoolean(KEY_DESKTOP, false),
             privateMode = prefs.getBoolean(KEY_PRIVATE, false),
@@ -208,6 +283,7 @@ class BrowserStorageManager(context: Context) {
         prefs.edit()
             .putString(KEY_LANGUAGE, config.language.code)
             .putString(KEY_ENGINE, config.defaultEngine.id)
+            .putString(KEY_DEFAULT_BROWSER_TARGET, config.defaultBrowserTarget.id)
             .putBoolean(KEY_JS, config.javaScriptEnabled)
             .putBoolean(KEY_DESKTOP, config.desktopMode)
             .putBoolean(KEY_PRIVATE, config.privateMode)

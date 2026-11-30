@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
@@ -103,6 +105,7 @@ import com.example.data.browser.BrowserHistoryItem
 import com.example.data.browser.BrowserLanguage
 import com.example.data.browser.BrowserSearchEngine
 import com.example.data.browser.BrowserSettingsConfig
+import com.example.data.browser.DefaultBrowserTarget
 import com.example.data.browser.SavedBrowserPage
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentGreen
@@ -184,6 +187,8 @@ fun BrowserToolsMenuSheet(
     language: BrowserLanguage,
     onChangeLanguage: (BrowserLanguage) -> Unit,
     isOnStartPage: Boolean,
+    canGoBack: Boolean = false,
+    canGoForward: Boolean = false,
     isBookmarked: Boolean,
     isDesktopMode: Boolean,
     zoomPercent: Int,
@@ -191,6 +196,8 @@ fun BrowserToolsMenuSheet(
     bookmarksCount: Int,
     downloadsCount: Int,
     onDismiss: () -> Unit,
+    onGoBack: () -> Unit = {},
+    onGoForward: () -> Unit = {},
     onOpenAi: () -> Unit,
     onOpenTranslate: () -> Unit,
     onToggleBookmark: () -> Unit,
@@ -414,6 +421,28 @@ fun BrowserToolsMenuSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (canGoBack) {
+                            CompactSecondaryAction(
+                                label = strings.back,
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                modifier = Modifier.weight(1f).testTag("tool_nav_back"),
+                                onClick = {
+                                    onDismiss()
+                                    onGoBack()
+                                }
+                            )
+                        }
+                        if (canGoForward) {
+                            CompactSecondaryAction(
+                                label = strings.forward,
+                                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                                modifier = Modifier.weight(1f).testTag("tool_nav_forward"),
+                                onClick = {
+                                    onDismiss()
+                                    onGoForward()
+                                }
+                            )
+                        }
                         CompactSecondaryAction(
                             label = strings.findInPage,
                             icon = Icons.Default.FindInPage,
@@ -998,7 +1027,7 @@ fun BrowserBookmarksSheet(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(item.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(item.url, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(BrowserSearchEngine.toArnaDisplayUrl(item.url), color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     IconButton(onClick = { onDeleteBookmark(item.id) }) {
                                         Icon(Icons.Default.Delete, contentDescription = strings.delete, tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
@@ -1132,7 +1161,7 @@ fun BrowserHistorySheet(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(entry.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(entry.url, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(BrowserSearchEngine.toArnaDisplayUrl(entry.url), color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(formatTimestamp(entry.visitedAt), color = TextSecondary.copy(alpha = 0.7f), fontSize = 10.sp)
                                     }
                                     IconButton(onClick = { onDeleteItem(entry.id) }) {
@@ -1296,6 +1325,7 @@ fun BrowserSettingsSheet(
     strings: BrowserStrings,
     settings: BrowserSettingsConfig,
     onUpdateSettings: (BrowserSettingsConfig) -> Unit,
+    onOpenSystemDefaultBrowserSettings: () -> Unit,
     onClearCacheAndCookies: () -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
@@ -1335,6 +1365,87 @@ fun BrowserSettingsSheet(
                     label = strings.browserLanguageSettingTitle,
                     onSelectLanguage = { lang -> onUpdateSettings(settings.copy(language = lang)) }
                 )
+
+                // Default Browser Target Selector (Arabic In-App Browser vs External Browser)
+                Surface(
+                    color = CardBgColor,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = strings.defaultBrowserSectionTitle,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DefaultBrowserTarget.entries.forEach { target ->
+                                val selected = settings.defaultBrowserTarget == target
+                                val title = if (target == DefaultBrowserTarget.IN_APP_ARABIC) {
+                                    strings.defaultBrowserInAppLabel
+                                } else {
+                                    strings.defaultBrowserExternalLabel
+                                }
+                                val desc = if (target == DefaultBrowserTarget.IN_APP_ARABIC) {
+                                    strings.defaultBrowserInAppDesc
+                                } else {
+                                    strings.defaultBrowserExternalDesc
+                                }
+                                Surface(
+                                    onClick = { onUpdateSettings(settings.copy(defaultBrowserTarget = target)) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) PrimaryCyan.copy(alpha = 0.2f) else Color(0xFF141824),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) PrimaryCyan else CardBorderColor
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("browser_default_target_${target.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            color = if (selected) PrimaryCyan else TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            text = desc,
+                                            color = TextSecondary,
+                                            fontSize = 10.sp,
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = onOpenSystemDefaultBrowserSettings,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF283047)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("browser_system_default_button")
+                        ) {
+                            Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = PrimaryCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.systemDefaultBrowserBtn, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
 
                 // Default search engine selector
                 Text(strings.defaultSearchEngine, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)

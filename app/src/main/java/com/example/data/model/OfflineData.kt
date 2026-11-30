@@ -172,29 +172,29 @@ object OfflineDataProvider {
             cityTimeZone = 1.0,
             source = "PRESET"
         ),
-        // 4. Weather & Temperature Widget (ويدجت الحرارة والطقس)
+        // 4. Weather Forecast Pro Widget (ويدجت الطقس التفصيلي مثل الصورة الرابعة)
         WidgetConfig(
-            id = "preset_weather_oran",
-            name = "ويدجت الحرارة والطقس",
-            tagline = "درجة الحرارة وسرعة الرياح والرطوبة وحالة الطقس",
-            type = WidgetType.WEATHER_TEMP,
-            theme = WidgetTheme.ROYAL_AMBER,
-            cornerRadiusDp = 20,
-            size = WidgetSize.WIDE_4x1,
-            cityName = "وهران (Oran)",
-            temperatureCelsius = 24,
-            weatherCondition = "مشمس ومعتدل ☀️",
+            id = "preset_weather_forecast_pro",
+            name = "الطقس والتوقعات اليومية",
+            tagline = "الحرارة الآن، تحذير الرياح، وتوقعات الساعات والأيام القادمة",
+            type = WidgetType.WEATHER_FORECAST_PRO,
+            theme = WidgetTheme.OLED_MIDNIGHT,
+            cornerRadiusDp = 24,
+            size = WidgetSize.LARGE_4x4,
+            cityName = "وهران",
+            temperatureCelsius = 17,
+            weatherCondition = "غائم غالباً",
             source = "PRESET"
         ),
-        // 5. Holy Quran Audio Widget (ويدجت القرآن الكريم بصوت)
+        // 5. tvQuran Player Widget (ويدجت مشغل القرآن الكريم مثل الصورة الثالثة)
         WidgetConfig(
-            id = "preset_quran_audio",
-            name = "ويدجت القرآن الكريم الصوتي",
-            tagline = "مشغل تلاوات القرآن الكريم العطرة بصوت كبار القراء",
-            type = WidgetType.QURAN_AUDIO,
-            theme = WidgetTheme.EMERALD_MINT,
-            cornerRadiusDp = 24,
-            size = WidgetSize.MEDIUM_4x2,
+            id = "preset_tvquran_player",
+            name = "مشغل القرآن tvQuran",
+            tagline = "شريط تلاوات أفقي بتحكم كامل مع شعار www.tvquran.com",
+            type = WidgetType.TV_QURAN_PLAYER,
+            theme = WidgetTheme.FROSTED_GLASS,
+            cornerRadiusDp = 22,
+            size = WidgetSize.WIDE_4x1,
             quranSurahName = "سورة الفاتحة",
             quranReciterName = "مشاري راشد العفاسي",
             source = "PRESET"

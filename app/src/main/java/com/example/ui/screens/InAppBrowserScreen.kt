@@ -15,12 +15,16 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -32,6 +36,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -132,6 +137,7 @@ import com.example.data.browser.BrowserLanguage
 import com.example.data.browser.BrowserSearchEngine
 import com.example.data.browser.BrowserSettingsConfig
 import com.example.data.browser.BrowserStorageManager
+import com.example.data.browser.DefaultBrowserTarget
 import com.example.ui.AppScreen
 import com.example.ui.MainViewModel
 import com.example.ui.screens.browser.BrowserAiAssistantSheet
@@ -158,18 +164,33 @@ import java.util.WeakHashMap
 import kotlin.coroutines.resume
 
 private fun isEmulatorEnvironment(): Boolean {
-    return (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic")) ||
-        Build.FINGERPRINT.startsWith("generic") ||
-        Build.FINGERPRINT.startsWith("unknown") ||
-        Build.HARDWARE.contains("goldfish") ||
-        Build.HARDWARE.contains("ranchu") ||
-        Build.MODEL.contains("google_sdk") ||
-        Build.MODEL.contains("Emulator") ||
-        Build.MODEL.contains("Android SDK built for") ||
-        Build.MANUFACTURER.contains("Genymotion") ||
-        Build.PRODUCT.contains("sdk") ||
-        Build.PRODUCT.contains("emulator") ||
-        Build.PRODUCT.contains("simulator")
+    val brand = Build.BRAND.lowercase()
+    val device = Build.DEVICE.lowercase()
+    val fingerprint = Build.FINGERPRINT.lowercase()
+    val hardware = Build.HARDWARE.lowercase()
+    val model = Build.MODEL.lowercase()
+    val manufacturer = Build.MANUFACTURER.lowercase()
+    val product = Build.PRODUCT.lowercase()
+
+    return (brand.startsWith("generic") && device.startsWith("generic")) ||
+        fingerprint.startsWith("generic") ||
+        fingerprint.startsWith("unknown") ||
+        hardware.contains("goldfish") ||
+        hardware.contains("ranchu") ||
+        hardware.contains("cutf") ||
+        hardware.contains("virtio") ||
+        hardware.contains("crosvm") ||
+        device.contains("vsoc") ||
+        device.contains("emu") ||
+        model.contains("google_sdk") ||
+        model.contains("emulator") ||
+        model.contains("android sdk built for") ||
+        model.contains("cuttlefish") ||
+        manufacturer.contains("genymotion") ||
+        product.contains("sdk") ||
+        product.contains("emulator") ||
+        product.contains("simulator") ||
+        product.contains("aosp_cf")
 }
 
 private fun syncSearchEngineLanguageCookies(language: BrowserLanguage) {
@@ -187,6 +208,50 @@ private fun syncSearchEngineLanguageCookies(language: BrowserLanguage) {
     }
 }
 
+internal fun isBlockedDuckPromoUrl(url: String): Boolean {
+    val lower = url.lowercase()
+    return (lower.contains("play.google.com") && lower.contains("duckduckgo")) ||
+        (lower.contains("market://") && lower.contains("duckduckgo")) ||
+        (lower.contains("apps.apple.com") && lower.contains("duckduckgo")) ||
+        lower.contains("duckduckgo.com/app") ||
+        lower.contains("duckduckgo.com/install") ||
+        lower.contains("duckduckgo.com/download") ||
+        lower.contains("duckduckgo.com/browser")
+}
+
+internal fun isBlockedDuckAssetRequest(url: String): Boolean {
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase() ?: return false
+    // Preserve external-content thumbnails & favicons for search results
+    if (host.contains("external-content.duckduckgo.com")) return false
+    val isDdgHost = host == "duckduckgo.com" || host == "www.duckduckgo.com" ||
+        host == "static.duckduckgo.com" || host == "assets.duckduckgo.com" ||
+        host.endsWith(".duckduckgo.com")
+    if (!isDdgHost) return false
+
+    val path = (uri.path ?: "").lowercase()
+    val full = url.lowercase()
+    val isAssetFile = path.endsWith(".svg") || path.endsWith(".png") ||
+        path.endsWith(".jpg") || path.endsWith(".jpeg") ||
+        path.endsWith(".webp") || path.endsWith(".gif") || path.endsWith(".ico")
+    if (!isAssetFile) return false
+
+    return full.contains("dax") ||
+        full.contains("duck") ||
+        full.contains("mascot") ||
+        full.contains("google-play") ||
+        full.contains("google_play") ||
+        full.contains("play-store") ||
+        full.contains("play_store") ||
+        full.contains("app-promo") ||
+        full.contains("browser-promo") ||
+        full.contains("mobile-promo") ||
+        full.contains("logo_homepage") ||
+        full.contains("/assets/logo") ||
+        full.contains("/assets/icons/dax") ||
+        full.contains("favicon")
+}
+
 private fun rebrandSearchEnginePage(
     view: WebView?,
     url: String?,
@@ -194,13 +259,13 @@ private fun rebrandSearchEnginePage(
 ) {
     if (view == null || url.isNullOrBlank()) return
     val lower = url.lowercase()
-    if (!lower.contains("duckduckgo.com")) return
+    if (!lower.contains("duckduckgo.com") && !lower.contains("arna.com")) return
     val isArabic = language == BrowserLanguage.ARABIC
     val js = """
         (function() {
             try {
                 var isAr = $isArabic;
-                var arnaSvgMark = '<svg width="46" height="46" viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">' +
+                var arnaSvgMark = '<svg data-arna-clean="1" width="42" height="42" viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">' +
                     '<defs><linearGradient id="arnaG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#22D3EE"/><stop offset="50%" stop-color="#3B82F6"/><stop offset="100%" stop-color="#A855F7"/></linearGradient></defs>' +
                     '<circle cx="48" cy="48" r="44" fill="#0F172A" stroke="url(#arnaG)" stroke-width="4"/>' +
                     '<path d="M48 20 L25 70 L35.5 70 L48 41.5 L60.5 70 L71 70 Z" fill="url(#arnaG)"/>' +
@@ -209,8 +274,9 @@ private fun rebrandSearchEnginePage(
 
                 var arUiMap = {
                     'all': 'الكل',
-                    'images': 'الصور',
-                    'videos': 'الفيديوهات',
+                    'web': 'الكل',
+                    'images': 'صور',
+                    'videos': 'فيديوهات',
                     'news': 'الأخبار',
                     'maps': 'الخرائط',
                     'shopping': 'التسوق',
@@ -233,33 +299,129 @@ private fun rebrandSearchEnginePage(
                     'past month': 'آخر شهر',
                     'past year': 'آخر سنة',
                     'more results': 'المزيد من النتائج',
+                    'no more results': 'لا توجد نتائج إضافية',
                     'results': 'النتائج',
                     'settings': 'الإعدادات',
+                    'all settings': 'كل الإعدادات',
+                    'themes': 'الثيمات',
+                    'privacy': 'الخصوصية',
+                    'feedback': 'ملاحظات',
+                    'about': 'حول',
                     'clear': 'مسح',
                     'search': 'بحث',
-                    'search privately': 'ابحث بخصوصية',
+                    'search privately': 'ابحث في الويب...',
                     'meanings': 'المعاني',
                     'definitions': 'التعريفات',
-                    'related searches': 'عمليات بحث ذات صلة'
+                    'related searches': 'عمليات بحث ذات صلة',
+                    'show more': 'عرض المزيد',
+                    'next': 'التالي',
+                    'previous': 'السابق',
+                    'did you mean': 'هل تقصد',
+                    'including results for': 'تضمين نتائج لـ',
+                    'search only for': 'ابحث فقط عن'
                 };
 
+                function injectArnaStyles() {
+                    var styleId = 'arna-browser-injected-css';
+                    var styleEl = document.getElementById(styleId);
+                    if (!styleEl) {
+                        styleEl = document.createElement('style');
+                        styleEl.id = styleId;
+                        (document.head || document.documentElement).appendChild(styleEl);
+                    }
+                    styleEl.textContent =
+                        '[data-testid*="region" i], [class*="region-filter" i], [class*="dropdown--region" i], .dropdown--region, .zci-region, ' +
+                        '[data-testid*="promo" i], [data-testid*="banner" i], [data-testid*="app-promo" i], [data-testid*="browser-promo" i], ' +
+                        '[data-testid*="download" i], [data-testid*="install" i], [class*="serp-promo" i], [class*="mobile-promo" i], ' +
+                        '[class*="app-promo" i], [class*="browser-promo" i], [class*="atb-promo" i], [class*="google-play" i], ' +
+                        '[id*="promo" i], a[href*="play.google.com/store/apps/details?id=com.duckduckgo" i], ' +
+                        'a[href*="duckduckgo.com/app" i], a[href*="duckduckgo.com/install" i], a[href*="duckduckgo.com/download" i], ' +
+                        'a[href*="duckduckgo.com/browser" i], img[src*="dax" i], img[src*="duck" i], img[alt*="dax" i], img[alt*="duck" i], ' +
+                        'svg[aria-label*="duck" i], svg[aria-label*="dax" i] { ' +
+                        '  display: none !important; visibility: hidden !important; width: 0 !important; height: 0 !important; ' +
+                        '  overflow: hidden !important; pointer-events: none !important; margin: 0 !important; padding: 0 !important; ' +
+                        '} ' +
+                        '#duckbar, #duckbar_static, .zcm__list, [role="tablist"], [data-testid="search-tabs"] { ' +
+                        '  display: flex !important; flex-direction: row !important; align-items: center !important; ' +
+                        '  gap: 14px !important; flex-wrap: nowrap !important; overflow-x: auto !important; ' +
+                        '  padding: 6px 12px !important; direction: ' + (isAr ? 'rtl' : 'ltr') + ' !important; ' +
+                        '} ' +
+                        '#duckbar li, #duckbar_static li, .zcm__list li, [role="tablist"] > *, [data-testid="search-tabs"] > * { ' +
+                        '  margin: 0 !important; padding: 0 !important; flex-shrink: 0 !important; ' +
+                        '} ' +
+                        '#duckbar a, .zcm__link, [role="tab"], [data-testid="search-tabs"] a, [data-testid="search-tabs"] button { ' +
+                        '  display: inline-flex !important; align-items: center !important; white-space: nowrap !important; ' +
+                        '  padding: 6px 8px !important; margin: 0 !important; ' +
+                        '}';
+                }
+
+                function hideAndRemove(el) {
+                    if (!el || el === document.body || el === document.documentElement) return;
+                    el.style.setProperty('display', 'none', 'important');
+                    el.style.setProperty('visibility', 'hidden', 'important');
+                    if (el.parentNode) {
+                        el.parentNode.removeChild(el);
+                    }
+                }
+
+                function findPromoCardRoot(el) {
+                    var current = el;
+                    for (var step = 0; step < 6; step++) {
+                        var parent = current.parentElement;
+                        if (!parent || parent === document.body || parent === document.documentElement) break;
+                        var pTag = (parent.tagName || '').toUpperCase();
+                        if (pTag === 'MAIN' || pTag === 'BODY' || pTag === 'HTML' || pTag === 'HEADER' || pTag === 'NAV') break;
+                        var pid = (parent.id || '').toLowerCase();
+                        if (pid === 'links' || pid === 'web_content_wrapper' || pid === 'react-layout') break;
+                        if (parent.getAttribute('role') === 'main') break;
+                        if (parent.querySelector('article, [data-testid="result"], input[type="search"], input[type="text"]')) break;
+                        var pTxt = (parent.innerText || '').trim();
+                        if (pTxt.length > 320) break;
+                        current = parent;
+                    }
+                    return current;
+                }
+
                 function applyArnaRebrand() {
+                    injectArnaStyles();
                     if (document.documentElement) {
                         document.documentElement.setAttribute('lang', isAr ? 'ar' : 'en');
+                        document.documentElement.setAttribute('dir', isAr ? 'rtl' : 'ltr');
                     }
 
-                    // 1. Hide "Try the DuckDuckGo Browser" / app download promo banners
-                    var candidates = document.querySelectorAll('a, button, div, section, aside');
+                    // 1. Completely remove DuckDuckGo browser / Google Play promo cards and region filters
+                    var promoPattern = /switch\s+to\s+our\s+browser|protect\s+your\s+data\s+as\s+you\s+search|get\s+it\s+on\s+google\s+play|get\s+on\s+google\s+play|try\s+the\s+duckduckgo\s+browser|get\s+the\s+duckduckgo\s+browser|download\s+duckduckgo|install\s+duckduckgo|use\s+our\s+browser|get\s+our\s+browser|set\s+duckduckgo\s+as\s+default|انتقل\s+إلى\s+متصفحنا|احم[ِى]?\s+بياناتك|احصل\s+عليه\s+من\s+google\s+play|تنزيل\s+duckduckgo|جر[ّ]?ب\s+متصفح/i;
+                    var promoHrefPattern = /play\.google\.com\/store\/apps\/details\?id=com\.duckduckgo|market:\/\/details\?id=com\.duckduckgo|duckduckgo\.com\/(app|install|download|browser)/i;
+
+                    var candidates = Array.prototype.slice.call(
+                        document.querySelectorAll('a, button, p, span, h1, h2, h3, h4, div, section, aside, label')
+                    );
                     for (var i = 0; i < candidates.length; i++) {
                         var el = candidates[i];
-                        if (!el || el.dataset.arnaChecked === '1') continue;
-                        var txt = (el.innerText || '').trim();
+                        if (!el || !el.isConnected || el.dataset.arnaChecked === '1') continue;
+                        if (el.closest('article') || el.closest('[data-testid="result"]')) continue;
+
+                        var href = (el.getAttribute('href') || '').trim();
+                        var aria = (el.getAttribute('aria-label') || '').trim();
+                        var txt = (el.innerText || el.textContent || '').trim();
+
+                        if (promoHrefPattern.test(href) || (txt && txt.length <= 260 && promoPattern.test(txt)) || (aria && promoPattern.test(aria))) {
+                            var cardRoot = findPromoCardRoot(el);
+                            hideAndRemove(cardRoot);
+                            continue;
+                        }
+
                         if (!txt || txt.length > 90) continue;
-                        if (/try\s+the\s+duckduckgo\s+browser|get\s+the\s+duckduckgo\s+browser|download\s+duckduckgo/i.test(txt)) {
-                            var tag = el.tagName;
-                            if (tag === 'A' || tag === 'BUTTON' || el.children.length <= 4) {
-                                el.style.setProperty('display', 'none', 'important');
-                                el.dataset.arnaChecked = '1';
+                        var hasSwitchControl = el.querySelector('input[type="checkbox"], [role="switch"]') !== null ||
+                            el.getAttribute('role') === 'switch';
+                        var isCountryRegionFilter = /^(السعودية|saudi arabia|saudi|region|المنطقة|كل المناطق|all regions|البلد|country)(\s*[▼▾⌄v])?$/i.test(txt) ||
+                            (hasSwitchControl && /(السعودية|saudi|region|المنطقة|البلد|country)/i.test(txt));
+                        if (isCountryRegionFilter && el.children.length <= 4) {
+                            el.style.setProperty('display', 'none', 'important');
+                            el.dataset.arnaChecked = '1';
+                            if (el.parentElement && el.parentElement.children.length <= 2 &&
+                                el.parentElement.querySelector('input[type="checkbox"], [role="switch"]')) {
+                                el.parentElement.style.setProperty('display', 'none', 'important');
                             }
                         }
                     }
@@ -268,7 +430,7 @@ private fun rebrandSearchEnginePage(
                     var aiTargets = document.querySelectorAll('a, button, span, div[role="tab"]');
                     for (var j = 0; j < aiTargets.length; j++) {
                         var ael = aiTargets[j];
-                        if (!ael || ael.dataset.arnaAiDone === '1') continue;
+                        if (!ael || !ael.isConnected || ael.dataset.arnaAiDone === '1') continue;
                         if (ael.closest('article') || ael.closest('[data-testid="result"]')) continue;
                         var atxt = (ael.innerText || '').trim();
                         if (/^(ask\s*)?duck\.ai$/i.test(atxt)) {
@@ -286,10 +448,39 @@ private fun rebrandSearchEnginePage(
                         }
                     }
 
-                    // 3. Replace DuckDuckGo logos (header, nav, AND center homepage SVG/wordmark)
+                    // 3. Remove ALL DuckDuckGo Dax duck mascot <img> elements 100%
+                    var imgs = Array.prototype.slice.call(document.querySelectorAll('img'));
+                    for (var m = 0; m < imgs.length; m++) {
+                        var img = imgs[m];
+                        if (!img || !img.isConnected) continue;
+                        var imgSrc = (img.getAttribute('src') || img.currentSrc || '').toLowerCase();
+                        var imgMeta = ((img.getAttribute('alt') || '') + ' ' +
+                            (img.getAttribute('aria-label') || '') + ' ' +
+                            (img.className || '') + ' ' +
+                            (img.id || '')).toLowerCase();
+                        var inSearchResult = !!(img.closest('article') || img.closest('[data-testid="result"]'));
+                        var isDdgNativeAsset = imgSrc.indexOf('duckduckgo.com/assets') !== -1 ||
+                            /dax|duck_icon|duck-icon|mascot|logo_homepage|google[-_]play/.test(imgSrc);
+                        if (inSearchResult && !isDdgNativeAsset) continue;
+
+                        var inBrandOrChrome = !!(img.closest('header, nav, form, aside, footer, [class*="promo" i], [class*="banner" i], [data-testid*="logo" i], [class*="logo" i], a[href="/"], a[href*="duckduckgo.com"], a[href*="arna.com"]'));
+                        var isDuckImg = isDdgNativeAsset || /dax|duck|ddg|logo|mascot/.test(imgSrc) || /dax|duck|duckduckgo|logo/.test(imgMeta) ||
+                            (inBrandOrChrome && imgSrc.indexOf('data:image') === 0);
+
+                        if (isDuckImg) {
+                            var imgParent = img.parentElement;
+                            hideAndRemove(img);
+                            if (imgParent && !(imgParent.innerText || '').trim() && imgParent.children.length === 0 && !imgParent.closest('form')) {
+                                hideAndRemove(imgParent);
+                            }
+                        }
+                    }
+
+                    // 4. Replace main DuckDuckGo brand logo blocks with clean geometric Arna (no duck)
                     var logoSelectors = [
                         'header a[href="/"]',
                         'header a[href*="duckduckgo.com"]',
+                        'header a[href*="arna.com"]',
                         'nav a[href="/"]',
                         'main a[href="/"]',
                         '[data-testid*="logo" i]',
@@ -298,60 +489,117 @@ private fun rebrandSearchEnginePage(
                         '[class*="header__logo" i]',
                         '#logo_homepage_link'
                     ];
-                    var logos = document.querySelectorAll(logoSelectors.join(','));
+                    var logos = Array.prototype.slice.call(document.querySelectorAll(logoSelectors.join(',')));
                     for (var k = 0; k < logos.length; k++) {
                         var logo = logos[k];
-                        if (!logo || logo.dataset.arnaLogoDone === '1') continue;
+                        if (!logo || !logo.isConnected || logo.dataset.arnaLogoDone === '1') continue;
                         if (logo.closest('article') || logo.closest('[data-testid="result"]')) continue;
                         var rect = logo.getBoundingClientRect ? logo.getBoundingClientRect() : null;
                         if (rect && rect.height > 200) continue;
                         logo.dataset.arnaLogoDone = '1';
                         var isLargeCenter = rect && (rect.height >= 44 || logo.closest('main'));
-                        logo.innerHTML = isLargeCenter
-                            ? '<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;font-family:sans-serif;font-weight:900;font-size:30px;letter-spacing:0.3px;color:#FFFFFF;">' + arnaSvgMark + '<span>Arna</span></span>'
-                            : '<span style="display:inline-flex;align-items:center;gap:8px;font-family:sans-serif;font-weight:900;font-size:20px;letter-spacing:0.3px;color:#FFFFFF;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:linear-gradient(135deg,#22D3EE,#A855F7);"></span>Arna</span>';
-                        logo.style.textDecoration = 'none';
+                        if (logo.closest('form')) {
+                            hideAndRemove(logo);
+                        } else {
+                            logo.innerHTML = isLargeCenter
+                                ? '<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;font-family:sans-serif;font-weight:900;font-size:28px;letter-spacing:0.3px;color:#FFFFFF;">' + arnaSvgMark + '<span>Arna</span></span>'
+                                : '<span style="display:inline-flex;align-items:center;gap:8px;font-family:sans-serif;font-weight:900;font-size:19px;letter-spacing:0.3px;color:#FFFFFF;"><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:linear-gradient(135deg,#22D3EE,#A855F7);"></span>Arna</span>';
+                            logo.style.textDecoration = 'none';
+                        }
                     }
 
-                    // 4. Catch any remaining homepage duck SVG emblems or wordmark SVGs inside main/header
-                    var svgs = document.querySelectorAll('main svg, header svg, nav svg');
-                    for (var s = 0; s < svgs.length; s++) {
-                        var svg = svgs[s];
-                        if (!svg || svg.dataset.arnaSvgDone === '1') continue;
-                        if (svg.closest('form') || svg.closest('article') || svg.closest('[data-testid="result"]')) continue;
-                        var sLabel = (svg.getAttribute('aria-label') || svg.textContent || '').toLowerCase();
-                        var sRect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
-                        var looksLikeCenterEmblem = (sRect && sRect.width >= 38 && sRect.height >= 38 && sRect.width <= 260 && sRect.top < 420);
-                        if (sLabel.indexOf('duck') !== -1 || looksLikeCenterEmblem) {
-                            var parentBlock = svg.parentElement;
-                            if (parentBlock && parentBlock.dataset.arnaLogoDone === '1') {
-                                svg.dataset.arnaSvgDone = '1';
-                                continue;
+                    // 5. Remove ANY remaining Dax duck SVGs anywhere on the page (including inside <form>, search box, badges, header, footer, aside)
+                    var allSvgs = Array.prototype.slice.call(document.querySelectorAll('svg'));
+                    for (var s = 0; s < allSvgs.length; s++) {
+                        var svg = allSvgs[s];
+                        if (!svg || !svg.isConnected || svg.getAttribute('data-arna-clean') === '1' || svg.dataset.arnaSvgDone === '1') continue;
+                        if (svg.closest('article') || svg.closest('[data-testid="result"]')) continue;
+
+                        var svgOuter = (svg.outerHTML || '').toLowerCase();
+                        var titleNode = svg.querySelector('title');
+                        var sLabel = ((svg.getAttribute('aria-label') || '') + ' ' +
+                            (svg.getAttribute('title') || '') + ' ' +
+                            (svg.getAttribute('class') || '') + ' ' +
+                            (svg.id || '') + ' ' +
+                            (titleNode ? titleNode.textContent : '')).toLowerCase();
+
+                        var hasDaxColors = svgOuter.indexOf('#de5833') !== -1 ||
+                            svgOuter.indexOf('#e37151') !== -1 ||
+                            svgOuter.indexOf('#dc5832') !== -1 ||
+                            svgOuter.indexOf('#d54d2a') !== -1 ||
+                            svgOuter.indexOf('222, 88, 51') !== -1 ||
+                            svgOuter.indexOf('222,88,51') !== -1 ||
+                            svgOuter.indexOf('#65bc46') !== -1 ||
+                            svgOuter.indexOf('dax') !== -1 ||
+                            svgOuter.indexOf('duck') !== -1;
+                        if (!hasDaxColors) {
+                            var shapes = svg.querySelectorAll('circle, path, rect, g');
+                            for (var sh = 0; sh < shapes.length && sh < 8; sh++) {
+                                try {
+                                    var sf = (window.getComputedStyle(shapes[sh]).fill || '').toLowerCase();
+                                    if (sf.indexOf('222, 88, 51') !== -1 ||
+                                        sf.indexOf('227, 113, 81') !== -1 ||
+                                        sf.indexOf('220, 88, 50') !== -1 ||
+                                        sf.indexOf('101, 188, 70') !== -1) {
+                                        hasDaxColors = true;
+                                        break;
+                                    }
+                                } catch (_ce) {}
                             }
+                        }
+                        var hasDuckMeta = /duck|dax|ddg/.test(sLabel);
+                        var sRect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
+                        var isLargeHeaderOrMainEmblem = !!(sRect && sRect.width >= 36 && sRect.height >= 36 && sRect.width <= 260 && sRect.top < 420 &&
+                            (svg.closest('main, header, nav') !== null) && !svg.closest('form') && !svg.closest('button[type="submit"]'));
+
+                        if (hasDaxColors || hasDuckMeta || isLargeHeaderOrMainEmblem) {
                             svg.dataset.arnaSvgDone = '1';
-                            if (parentBlock && (parentBlock.innerText || '').trim().toLowerCase().indexOf('duckduckgo') !== -1) {
-                                parentBlock.dataset.arnaLogoDone = '1';
-                                parentBlock.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;font-family:sans-serif;font-weight:900;font-size:30px;letter-spacing:0.3px;color:#FFFFFF;">' + arnaSvgMark + '<span>Arna</span></span>';
+                            var svgParent = svg.parentElement;
+                            if (svg.closest('form') || hasDaxColors || hasDuckMeta) {
+                                hideAndRemove(svg);
+                                if (svgParent && !(svgParent.innerText || '').trim() && svgParent.children.length === 0 &&
+                                    svgParent.tagName !== 'BUTTON' && !svgParent.closest('form')) {
+                                    hideAndRemove(svgParent);
+                                }
+                            } else if (svgParent && (svgParent.innerText || '').trim().toLowerCase().indexOf('duckduckgo') !== -1) {
+                                svgParent.dataset.arnaLogoDone = '1';
+                                svgParent.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;font-family:sans-serif;font-weight:900;font-size:28px;letter-spacing:0.3px;color:#FFFFFF;">' + arnaSvgMark + '<span>Arna</span></span>';
                             } else {
                                 svg.outerHTML = arnaSvgMark;
                             }
                         }
                     }
 
-                    // 5. Localize Search UI Chrome (Tabs, Filter bar, Search Assist) when Arabic is selected
+                    // 6. Clear any CSS background-image referencing DuckDuckGo / Dax icons
+                    var bgEls = document.querySelectorAll('header *, nav *, form *, aside *, footer *, [class*="logo" i], [class*="promo" i], [class*="icon" i]');
+                    for (var bi = 0; bi < bgEls.length; bi++) {
+                        var bel = bgEls[bi];
+                        if (!bel || !bel.isConnected || bel.closest('article') || bel.closest('[data-testid="result"]')) continue;
+                        var bgImg = '';
+                        try { bgImg = (window.getComputedStyle(bel).backgroundImage || '').toLowerCase(); } catch (_err) {}
+                        if (bgImg && bgImg !== 'none' && /dax|duck|ddg|logo_homepage|duckduckgo\.com\/assets/.test(bgImg)) {
+                            bel.style.setProperty('background-image', 'none', 'important');
+                            if (!(bel.innerText || '').trim() && bel.children.length === 0) {
+                                hideAndRemove(bel);
+                            }
+                        }
+                    }
+
+                    // 7. Localize Search UI Chrome & Inputs
+                    var inputs = document.querySelectorAll('input[type="text"], input[type="search"]');
+                    for (var ip = 0; ip < inputs.length; ip++) {
+                        var inp = inputs[ip];
+                        inp.setAttribute('dir', 'auto');
+                        var ph = (inp.getAttribute('placeholder') || '').toLowerCase();
+                        if (ph.indexOf('search') !== -1 || ph.indexOf('بخصوصية') !== -1) {
+                            inp.setAttribute('placeholder', isAr ? 'ابحث في الويب...' : 'Search...');
+                        }
+                    }
+
                     if (isAr) {
                         var chromeBars = document.querySelectorAll('nav, [role="navigation"], [role="tablist"], [class*="zcm" i], [data-testid*="filter" i], [class*="filter" i]');
                         for (var b = 0; b < chromeBars.length; b++) {
                             if (chromeBars[b]) chromeBars[b].setAttribute('dir', 'rtl');
-                        }
-                        var inputs = document.querySelectorAll('input[type="text"], input[type="search"]');
-                        for (var ip = 0; ip < inputs.length; ip++) {
-                            var inp = inputs[ip];
-                            inp.setAttribute('dir', 'auto');
-                            var ph = (inp.getAttribute('placeholder') || '').toLowerCase();
-                            if (ph.indexOf('search') !== -1) {
-                                inp.setAttribute('placeholder', 'ابحث بخصوصية...');
-                            }
                         }
                         var uiEls = document.querySelectorAll('nav a, nav button, nav span, header a, header button, header span, [role="tab"], [role="button"], [role="menuitem"], [data-testid*="filter" i] span, [data-testid*="filter" i] button, [class*="dropdown" i] a, [class*="dropdown" i] span, button, a');
                         for (var u = 0; u < uiEls.length; u++) {
@@ -363,7 +611,6 @@ private fun rebrandSearchEnginePage(
                             var key = rawText.toLowerCase().replace(/\s+/g, ' ');
                             if (arUiMap[key]) {
                                 uel.dataset.arnaArDone = '1';
-                                // Replace only direct text nodes to keep SVG arrows/icons intact
                                 var replacedTextNode = false;
                                 for (var cn = 0; cn < uel.childNodes.length; cn++) {
                                     var ch = uel.childNodes[cn];
@@ -380,23 +627,51 @@ private fun rebrandSearchEnginePage(
                         }
                     }
 
-                    // 6. Replace any remaining "DuckDuckGo" text nodes outside results
+                    // 8. Enforce clean spacing and order on search tabs
+                    var tabContainers = document.querySelectorAll('#duckbar, #duckbar_static, .zcm__list, [role="tablist"], [data-testid="search-tabs"]');
+                    for (var tc = 0; tc < tabContainers.length; tc++) {
+                        var tabBox = tabContainers[tc];
+                        if (!tabBox) continue;
+                        tabBox.setAttribute('dir', isAr ? 'rtl' : 'ltr');
+                        var tabChildren = tabBox.children;
+                        for (var ti = 0; ti < tabChildren.length; ti++) {
+                            var child = tabChildren[ti];
+                            var label = (child.innerText || child.textContent || '').trim().toLowerCase();
+                            var ord = 6;
+                            if (/^(الكل|all|web)$/i.test(label)) ord = 1;
+                            else if (/^(صور|الصور|images)$/i.test(label)) ord = 2;
+                            else if (/^(فيديوهات|الفيديوهات|videos)$/i.test(label)) ord = 3;
+                            else if (/^(الأخبار|أخبار|news)$/i.test(label)) ord = 4;
+                            else if (/^(الخرائط|خرائط|maps)$/i.test(label)) ord = 5;
+                            child.style.setProperty('order', String(ord), 'important');
+                            child.style.setProperty('margin', '0', 'important');
+                        }
+                    }
+
+                    // 9. Replace any remaining "DuckDuckGo" / "duckduckgo.com" text nodes outside results
                     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
                     var node;
                     while ((node = walker.nextNode())) {
                         var parent = node.parentElement;
                         if (!parent || parent.closest('article') || parent.closest('[data-testid="result"]')) continue;
-                        if (node.nodeValue && /DuckDuckGo/i.test(node.nodeValue)) {
-                            node.nodeValue = node.nodeValue.replace(/DuckDuckGo/gi, 'Arna');
+                        if (node.nodeValue && /duckduckgo\.com|DuckDuckGo/i.test(node.nodeValue)) {
+                            node.nodeValue = node.nodeValue
+                                .replace(/duckduckgo\.com/gi, 'arna.com')
+                                .replace(/DuckDuckGo/gi, 'Arna');
                         }
                     }
 
-                    if (document.title && /DuckDuckGo/i.test(document.title)) {
-                        document.title = document.title.replace(/DuckDuckGo/gi, 'Arna');
+                    if (document.title && /duckduckgo\.com|DuckDuckGo/i.test(document.title)) {
+                        document.title = document.title
+                            .replace(/duckduckgo\.com/gi, 'arna.com')
+                            .replace(/DuckDuckGo/gi, 'Arna');
                     }
                 }
 
                 applyArnaRebrand();
+                setTimeout(applyArnaRebrand, 150);
+                setTimeout(applyArnaRebrand, 450);
+                setTimeout(applyArnaRebrand, 1000);
                 if (!window.__arnaObserverAttached && document.body) {
                     window.__arnaObserverAttached = true;
                     var timer = null;
@@ -405,7 +680,7 @@ private fun rebrandSearchEnginePage(
                         timer = setTimeout(function() {
                             timer = null;
                             applyArnaRebrand();
-                        }, 100);
+                        }, 80);
                     });
                     obs.observe(document.body, { childList: true, subtree: true });
                 }
@@ -437,10 +712,22 @@ fun InAppBrowserScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val storageManager = remember { BrowserStorageManager(context) }
+    val realDownloadStore = remember { com.example.data.downloads.RealDownloadStore(context) }
     val aiRepository: BrowserAiRepository = remember { PlaceholderBrowserAiRepository() }
     val appLanguage by viewModel.appLanguage.collectAsState()
+    val defaultBrowserTarget by viewModel.defaultBrowserTarget.collectAsState()
+    val defaultBrowserRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { }
 
-    var settingsState by remember { mutableStateOf(storageManager.loadSettings().copy(language = appLanguage)) }
+    var settingsState by remember {
+        mutableStateOf(
+            storageManager.loadSettings().copy(
+                language = appLanguage,
+                defaultBrowserTarget = defaultBrowserTarget
+            )
+        )
+    }
     val strings = remember(settingsState.language) { browserStringsFor(settingsState.language) }
     val browserLayoutDirection = if (settingsState.language == BrowserLanguage.ARABIC) {
         LayoutDirection.Rtl
@@ -448,9 +735,12 @@ fun InAppBrowserScreen(
         LayoutDirection.Ltr
     }
 
-    LaunchedEffect(appLanguage) {
-        if (settingsState.language != appLanguage) {
-            val synced = settingsState.copy(language = appLanguage)
+    LaunchedEffect(appLanguage, defaultBrowserTarget) {
+        if (settingsState.language != appLanguage || settingsState.defaultBrowserTarget != defaultBrowserTarget) {
+            val synced = settingsState.copy(
+                language = appLanguage,
+                defaultBrowserTarget = defaultBrowserTarget
+            )
             settingsState = synced
             storageManager.saveSettings(synced)
         }
@@ -466,8 +756,11 @@ fun InAppBrowserScreen(
     var webViewGeneration by remember { mutableIntStateOf(0) }
     var pendingLocalHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    var currentUrl by remember { mutableStateOf(if (initialUrl.isBlank()) "about:blank" else initialUrl) }
-    var inputUrlText by remember { mutableStateOf(initialUrl) }
+    val initialDisplayUrl = remember(initialUrl) {
+        if (initialUrl.isBlank()) "about:blank" else BrowserSearchEngine.toArnaDisplayUrl(initialUrl)
+    }
+    var currentUrl by remember { mutableStateOf(initialDisplayUrl) }
+    var inputUrlText by remember { mutableStateOf(if (initialUrl.isBlank()) "" else initialDisplayUrl) }
     var pageTitle by remember { mutableStateOf(strings.defaultWebTitle) }
     var loadingProgress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
@@ -558,11 +851,15 @@ fun InAppBrowserScreen(
 
     fun updateSettings(newConfig: BrowserSettingsConfig, reloadIfNeeded: Boolean = false) {
         val languageChanged = newConfig.language != settingsState.language
+        val targetChanged = newConfig.defaultBrowserTarget != settingsState.defaultBrowserTarget
         settingsState = newConfig
         storageManager.saveSettings(newConfig)
         if (languageChanged) {
             viewModel.syncAppLanguage(newConfig.language)
             syncSearchEngineLanguageCookies(newConfig.language)
+        }
+        if (targetChanged) {
+            viewModel.setDefaultBrowserTarget(newConfig.defaultBrowserTarget)
         }
         webViewRef?.let { wv ->
             applyWebViewSettings(wv, newConfig)
@@ -573,11 +870,12 @@ fun InAppBrowserScreen(
                 } else {
                     currentUrl
                 }
-                if (rewritten != currentUrl) {
-                    currentUrl = rewritten
-                    inputUrlText = rewritten
+                val displayRewritten = BrowserSearchEngine.toArnaDisplayUrl(rewritten)
+                if (displayRewritten != currentUrl) {
+                    currentUrl = displayRewritten
+                    inputUrlText = displayRewritten
                 }
-                wv.loadUrl(rewritten, headers)
+                wv.loadUrl(BrowserSearchEngine.toSearchBackendUrl(displayRewritten), headers)
             }
         }
     }
@@ -593,7 +891,7 @@ fun InAppBrowserScreen(
         if (trimmed.isEmpty()) return
 
         syncSearchEngineLanguageCookies(settingsState.language)
-        val targetUrl = when {
+        val rawTarget = when {
             trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true) ->
                 BrowserSearchEngine.rewriteSearchUrlForLanguage(trimmed, settingsState.language)
@@ -601,16 +899,24 @@ fun InAppBrowserScreen(
                 BrowserSearchEngine.rewriteSearchUrlForLanguage("https://$trimmed", settingsState.language)
             else -> settingsState.defaultEngine.buildSearchUrl(trimmed, settingsState.language)
         }
+        val displayUrl = BrowserSearchEngine.toArnaDisplayUrl(rawTarget)
+        val fetchUrl = BrowserSearchEngine.toSearchBackendUrl(displayUrl)
 
         val wasOnStartPage = showStartPage
         pendingLocalHtml = null
-        inputUrlText = targetUrl
-        currentUrl = targetUrl
+        inputUrlText = displayUrl
+        currentUrl = displayUrl
         showStartPage = false
         if (!wasOnStartPage) {
-            webViewRef?.loadUrl(targetUrl, BrowserSearchEngine.buildLanguageHeaders(settingsState.language))
+            webViewRef?.loadUrl(fetchUrl, BrowserSearchEngine.buildLanguageHeaders(settingsState.language))
         }
         keyboardController?.hide()
+    }
+
+    LaunchedEffect(initialUrl) {
+        if (initialUrl.isNotBlank() && initialUrl != currentUrl) {
+            executeLoadUrl(initialUrl)
+        }
     }
 
     fun openSavedLocalHtml(filePath: String, title: String) {
@@ -726,345 +1032,81 @@ fun InAppBrowserScreen(
     CompositionLocalProvider(LocalLayoutDirection provides browserLayoutDirection) {
     Scaffold(
         containerColor = Color(0xFF0A0D14),
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF121622))
-                    .statusBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (!showStartPage) {
-                                showStartPage = true
-                                inputUrlText = ""
-                            } else {
-                                viewModel.navigateBack()
-                            }
-                        },
-                        modifier = Modifier.testTag("browser_back_home_button")
-                    ) {
-                        Icon(
-                            imageVector = if (showStartPage) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Home,
-                            contentDescription = if (showStartPage) strings.backToApp else strings.browserHome,
-                            tint = Color.White
-                        )
-                    }
-
-                    // Unified Smart Omnibox (BasicTextField prevents vertical text clipping)
-                    Surface(
-                        color = Color(0xFF0A0D16),
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (settingsState.privateMode) AccentPurple else Color(0xFF262D42)
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    settingsState.privateMode -> Icons.Default.VisibilityOff
-                                    inputUrlText.startsWith("https://") -> Icons.Default.Lock
-                                    else -> Icons.Default.Search
-                                },
-                                contentDescription = null,
-                                tint = when {
-                                    settingsState.privateMode -> AccentPurple
-                                    inputUrlText.startsWith("https://") -> AccentGreen
-                                    else -> PrimaryCyan
-                                },
-                                modifier = Modifier.size(16.dp)
-                            )
-
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (inputUrlText.isEmpty()) {
-                                    Text(
-                                        text = if (settingsState.privateMode) strings.omniboxPrivatePlaceholder else strings.omniboxPlaceholder,
-                                        fontSize = 12.sp,
-                                        color = TextSecondary.copy(alpha = 0.75f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    BasicTextField(
-                                        value = inputUrlText,
-                                        onValueChange = { inputUrlText = it },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = TextPrimary,
-                                            fontSize = 13.sp,
-                                            textAlign = TextAlign.Start
-                                        ),
-                                        cursorBrush = SolidColor(PrimaryCyan),
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Uri,
-                                            imeAction = ImeAction.Go
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onGo = { executeLoadUrl(inputUrlText) }
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("browser_omnibox_input")
-                                    )
-                                }
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (inputUrlText.isNotBlank()) {
-                                    IconButton(
-                                        onClick = { inputUrlText = "" },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(Icons.Default.Clear, contentDescription = strings.clear, tint = TextSecondary, modifier = Modifier.size(15.dp))
-                                    }
-                                }
-                                if (!showStartPage) {
-                                    IconButton(
-                                        onClick = {
-                                            if (isLoading) webViewRef?.stopLoading() else webViewRef?.reload()
-                                        },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                                            contentDescription = if (isLoading) strings.stop else strings.reload,
-                                            tint = PrimaryCyan,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Bookmark toggle button when browsing
-                    if (!showStartPage) {
-                        IconButton(
-                            onClick = {
-                                val (updated, added) = storageManager.toggleBookmark(pageTitle, currentUrl)
-                                bookmarks = updated
-                                Toast.makeText(
-                                    context,
-                                    if (added) strings.toastSavedAdded else strings.toastSavedRemoved,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            modifier = Modifier.testTag("browser_top_bookmark_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isCurrentBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                contentDescription = strings.bookmarkPage,
-                                tint = if (isCurrentBookmarked) AccentAmber else Color.White
-                            )
-                        }
-                    }
-
-                    // ARNA AI Assistant button
-                    IconButton(
-                        onClick = { activeSheet = BrowserActiveSheet.AI_ASSISTANT },
-                        modifier = Modifier.testTag("browser_top_ai_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = strings.arnaAiContentDesc,
-                            tint = AccentPurple
-                        )
-                    }
-
-                    // Full Tools Grid Menu button
-                    IconButton(
-                        onClick = { activeSheet = BrowserActiveSheet.TOOLS },
-                        modifier = Modifier.testTag("browser_top_tools_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = strings.browserToolsDesc,
-                            tint = Color.White
-                        )
-                    }
-                }
-
-                // Quick Find In Page Bar
-                AnimatedVisibility(visible = showFindInPageBar && !showStartPage) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF1A2033))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = findQuery,
-                            onValueChange = { q ->
-                                findQuery = q
-                                if (q.isNotBlank()) webViewRef?.findAllAsync(q) else webViewRef?.clearMatches()
-                            },
-                            placeholder = { Text(strings.findInPageHint, fontSize = 11.sp, color = TextSecondary) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color(0xFF0E121D),
-                                unfocusedContainerColor = Color(0xFF0E121D),
-                                focusedBorderColor = PrimaryCyan,
-                                unfocusedBorderColor = Color(0xFF2E3650),
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
-                        )
-                        IconButton(onClick = { webViewRef?.findNext(false) }) {
-                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousMatch, tint = Color.White)
-                        }
-                        IconButton(onClick = { webViewRef?.findNext(true) }) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextMatch, tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = {
-                                showFindInPageBar = false
-                                findQuery = ""
-                                webViewRef?.clearMatches()
-                            }
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = strings.closeSearch, tint = TextSecondary)
-                        }
-                    }
-                }
-
-                // Loading Progress Bar
-                if (!showStartPage && isLoading && loadingProgress in 1..99) {
-                    LinearProgressIndicator(
-                        progress = { loadingProgress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp),
-                        color = if (settingsState.privateMode) AccentPurple else PrimaryCyan,
-                        trackColor = Color.Transparent
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            Surface(
-                color = Color(0xFF121622),
-                border = BorderStroke(1.dp, Color(0xFF23293E)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { webViewRef?.goBack() },
-                        enabled = !showStartPage && canGoBack,
-                        modifier = Modifier.testTag("browser_nav_back")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = strings.back,
-                            tint = if (!showStartPage && canGoBack) Color.White else Color.Gray.copy(alpha = 0.35f)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { webViewRef?.goForward() },
-                        enabled = !showStartPage && canGoForward,
-                        modifier = Modifier.testTag("browser_nav_forward")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = strings.forward,
-                            tint = if (!showStartPage && canGoForward) Color.White else Color.Gray.copy(alpha = 0.35f)
-                        )
-                    }
-
-                    // Quick Translate button in bottom dock
-                    IconButton(
-                        onClick = { activeSheet = BrowserActiveSheet.TRANSLATE },
-                        modifier = Modifier.testTag("browser_nav_translate")
-                    ) {
-                        Icon(Icons.Default.Translate, contentDescription = strings.translatePage, tint = PrimaryCyan)
-                    }
-
-                    // Quick Zoom pill
-                    Surface(
-                        onClick = { activeSheet = BrowserActiveSheet.TOOLS },
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF1D2336),
-                        border = BorderStroke(1.dp, Color(0xFF2F3752)),
-                        modifier = Modifier.testTag("browser_nav_zoom_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${settingsState.textZoomPercent}%", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // Downloads button with badge
-                    IconButton(
-                        onClick = {
-                            downloads = storageManager.refreshDownloadStatuses()
-                            activeSheet = BrowserActiveSheet.DOWNLOADS
-                        },
-                        modifier = Modifier.testTag("browser_nav_downloads")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (downloads.isNotEmpty()) {
-                                    Badge(containerColor = AccentGreen) {
-                                        Text(downloads.size.toString(), fontSize = 9.sp, color = DarkBackground)
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = strings.downloads, tint = AccentGreen)
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { activeSheet = BrowserActiveSheet.SETTINGS },
-                        modifier = Modifier.testTag("browser_nav_settings")
-                    ) {
-                        Icon(Icons.Default.Settings, contentDescription = strings.settings, tint = TextSecondary)
-                    }
-                }
-            }
-        }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
+            // Quick Find In Page Bar
+            AnimatedVisibility(visible = showFindInPageBar && !showStartPage) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1A2033))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = findQuery,
+                        onValueChange = { q ->
+                            findQuery = q
+                            if (q.isNotBlank()) webViewRef?.findAllAsync(q) else webViewRef?.clearMatches()
+                        },
+                        placeholder = { Text(strings.findInPageHint, fontSize = 11.sp, color = TextSecondary) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFF0E121D),
+                            unfocusedContainerColor = Color(0xFF0E121D),
+                            focusedBorderColor = PrimaryCyan,
+                            unfocusedBorderColor = Color(0xFF2E3650),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
+                    )
+                    IconButton(onClick = { webViewRef?.findNext(false) }) {
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousMatch, tint = Color.White)
+                    }
+                    IconButton(onClick = { webViewRef?.findNext(true) }) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextMatch, tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = {
+                            showFindInPageBar = false
+                            findQuery = ""
+                            webViewRef?.clearMatches()
+                        }
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = strings.closeSearch, tint = TextSecondary)
+                    }
+                }
+            }
+
+            // Loading Progress Bar
+            if (!showStartPage && isLoading && loadingProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { loadingProgress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp),
+                    color = if (settingsState.privateMode) AccentPurple else PrimaryCyan,
+                    trackColor = Color.Transparent
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
             if (showStartPage) {
                 // ================= SLEEK ARNA START INTERFACE (SCREENSHOT LAYOUT) =================
                 var startQuery by remember { mutableStateOf("") }
@@ -1145,50 +1187,19 @@ fun InAppBrowserScreen(
                             }
                         }
 
-                        // Top-right ✨ Arna ai + ☰ Menu (matching screenshot)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        // Tools ☰ Menu button (Image 6: duplicate Arna ai button removed from canvas header)
+                        IconButton(
+                            onClick = { activeSheet = BrowserActiveSheet.TOOLS },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("start_canvas_menu_button")
                         ) {
-                            Surface(
-                                onClick = { activeSheet = BrowserActiveSheet.AI_ASSISTANT },
-                                color = Color.Transparent,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.testTag("start_arna_ai_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = strings.arnaAiContentDesc,
-                                        tint = AccentAmber,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = strings.aiName,
-                                        color = Color(0xFFE5E7EB),
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = { activeSheet = BrowserActiveSheet.TOOLS },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("start_canvas_menu_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = strings.browserToolsDesc,
-                                    tint = Color(0xFFD1D5DB),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = strings.browserToolsDesc,
+                                tint = Color(0xFFD1D5DB),
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
 
@@ -1417,7 +1428,7 @@ fun InAppBrowserScreen(
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(bm.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(bm.url, color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(BrowserSearchEngine.toArnaDisplayUrl(bm.url), color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -1458,7 +1469,7 @@ fun InAppBrowserScreen(
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(entry.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(entry.url, color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(BrowserSearchEngine.toArnaDisplayUrl(entry.url), color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -1481,17 +1492,25 @@ fun InAppBrowserScreen(
                                     setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
                                 }
 
-                                setDownloadListener { dlUrl, _, contentDisposition, mimeType, contentLength ->
-                                    storageManager.enqueueSystemDownload(
-                                        dlUrl,
-                                        contentDisposition,
-                                        mimeType,
-                                        contentLength,
-                                        settingsState.language
+                                setDownloadListener { dlUrl, _, contentDisposition, mimeType, _ ->
+                                    val autoCategory = com.example.data.downloads.RealDownloadStore.detectCategory(
+                                        url = dlUrl,
+                                        contentType = mimeType,
+                                        fileName = contentDisposition
                                     )
-                                        .onSuccess { updated ->
-                                            downloads = updated
+                                    realDownloadStore.startRealDownload(
+                                        url = dlUrl,
+                                        category = autoCategory
+                                    )
+                                        .onSuccess { record ->
                                             Toast.makeText(ctx, strings.toastDownloadStarted, Toast.LENGTH_SHORT).show()
+                                            coroutineScope.launch {
+                                                realDownloadStore.streamDirectHttpDownload(
+                                                    recordId = record.id,
+                                                    url = record.originalUrl,
+                                                    fileName = record.fileName
+                                                ) { _, _ -> }
+                                            }
                                         }
                                         .onFailure {
                                             Toast.makeText(ctx, strings.toastDownloadStartFailed, Toast.LENGTH_SHORT).show()
@@ -1504,8 +1523,9 @@ fun InAppBrowserScreen(
                                         isLoading = true
                                         url?.let {
                                             if (!it.startsWith("data:")) {
-                                                currentUrl = it
-                                                inputUrlText = it
+                                                val displayUrl = BrowserSearchEngine.toArnaDisplayUrl(it)
+                                                currentUrl = displayUrl
+                                                inputUrlText = displayUrl
                                             }
                                         }
                                         canGoBack = view?.canGoBack() ?: false
@@ -1532,12 +1552,24 @@ fun InAppBrowserScreen(
                                         canGoForward = view?.canGoForward() ?: false
 
                                         if (!url.isNullOrBlank() && url != "about:blank" && !url.startsWith("data:")) {
-                                            currentUrl = url
-                                            inputUrlText = url
+                                            val displayUrl = BrowserSearchEngine.toArnaDisplayUrl(url)
+                                            currentUrl = displayUrl
+                                            inputUrlText = displayUrl
                                             if (!settingsState.privateMode) {
-                                                historyItems = storageManager.addHistoryEntry(finalTitle, url)
+                                                historyItems = storageManager.addHistoryEntry(finalTitle, displayUrl)
                                             }
                                         }
+                                    }
+
+                                    override fun shouldInterceptRequest(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): WebResourceResponse? {
+                                        val reqUrl = request?.url?.toString().orEmpty()
+                                        if (isBlockedDuckAssetRequest(reqUrl)) {
+                                            return WebResourceResponse("image/png", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                                        }
+                                        return super.shouldInterceptRequest(view, request)
                                     }
 
                                     override fun shouldOverrideUrlLoading(
@@ -1545,6 +1577,9 @@ fun InAppBrowserScreen(
                                         request: WebResourceRequest?
                                     ): Boolean {
                                         val urlStr = request?.url?.toString() ?: return false
+                                        if (isBlockedDuckPromoUrl(urlStr)) {
+                                            return true
+                                        }
                                         if (urlStr.startsWith("arna://open-ai", ignoreCase = true)) {
                                             activeSheet = BrowserActiveSheet.AI_ASSISTANT
                                             return true
@@ -1609,7 +1644,7 @@ fun InAppBrowserScreen(
                                         isLoading = newProgress < 100
                                         canGoBack = view?.canGoBack() ?: false
                                         canGoForward = view?.canGoForward() ?: false
-                                        if (newProgress >= 80 && settingsState.javaScriptEnabled) {
+                                        if (newProgress >= 35 && settingsState.javaScriptEnabled) {
                                             rebrandSearchEnginePage(view, view?.url, settingsState.language)
                                         }
                                     }
@@ -1627,7 +1662,10 @@ fun InAppBrowserScreen(
                                 if (localSnap != null) {
                                     loadDataWithBaseURL(null, localSnap.first, "text/html", "UTF-8", null)
                                 } else if (currentUrl.isNotBlank() && currentUrl != "about:blank") {
-                                    loadUrl(currentUrl, BrowserSearchEngine.buildLanguageHeaders(settingsState.language))
+                                    loadUrl(
+                                        BrowserSearchEngine.toSearchBackendUrl(currentUrl),
+                                        BrowserSearchEngine.buildLanguageHeaders(settingsState.language)
+                                    )
                                 }
                                 webViewRef = this
                             }
@@ -1648,6 +1686,7 @@ fun InAppBrowserScreen(
                     )
                 }
             }
+            }
         }
     }
 
@@ -1661,6 +1700,8 @@ fun InAppBrowserScreen(
                     updateSettings(settingsState.copy(language = lang))
                 },
                 isOnStartPage = showStartPage,
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
                 isBookmarked = isCurrentBookmarked,
                 isDesktopMode = settingsState.desktopMode,
                 zoomPercent = settingsState.textZoomPercent,
@@ -1668,6 +1709,8 @@ fun InAppBrowserScreen(
                 bookmarksCount = bookmarks.size,
                 downloadsCount = downloads.size,
                 onDismiss = { activeSheet = BrowserActiveSheet.NONE },
+                onGoBack = { webViewRef?.goBack() },
+                onGoForward = { webViewRef?.goForward() },
                 onOpenAi = { activeSheet = BrowserActiveSheet.AI_ASSISTANT },
                 onOpenTranslate = { activeSheet = BrowserActiveSheet.TRANSLATE },
                 onToggleBookmark = {
@@ -1824,6 +1867,17 @@ fun InAppBrowserScreen(
                     val shouldReload = updated.desktopMode != settingsState.desktopMode ||
                         updated.javaScriptEnabled != settingsState.javaScriptEnabled
                     updateSettings(updated, reloadIfNeeded = shouldReload)
+                },
+                onOpenSystemDefaultBrowserSettings = {
+                    runCatching {
+                        defaultBrowserRoleLauncher.launch(viewModel.createSystemDefaultBrowserIntent(context))
+                    }.onFailure {
+                        runCatching {
+                            defaultBrowserRoleLauncher.launch(
+                                Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                            )
+                        }
+                    }
                 },
                 onClearCacheAndCookies = {
                     webViewRef?.clearCache(true)

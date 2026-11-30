@@ -197,23 +197,23 @@ class CustomAppWidgetProvider : AppWidgetProvider() {
                         )
                         views.setViewVisibility(R.id.widget_action_row, View.GONE)
                     }
-                    WidgetType.WEATHER_TEMP -> {
-                        views.setTextViewText(R.id.widget_title, "الطقس والحرارة • ${config.cityName}")
-                        views.setTextViewText(R.id.widget_badge, "مميّز")
-                        views.setTextViewText(R.id.widget_main_value, "${config.temperatureCelsius}°م")
+                    WidgetType.WEATHER_FORECAST_PRO -> {
+                        views.setTextViewText(R.id.widget_title, "الطقس • ${config.cityName}")
+                        views.setTextViewText(R.id.widget_badge, "الآن")
+                        views.setTextViewText(R.id.widget_main_value, "${config.temperatureCelsius}°")
                         views.setTextViewText(
                             R.id.widget_sub_value,
-                            "${config.weatherCondition} • رطوبة 45% • رياح 14 كم/س"
+                            "${config.weatherCondition} • الحرارة المحسوسة ${config.temperatureCelsius}°"
                         )
                         views.setViewVisibility(R.id.widget_action_row, View.GONE)
                     }
-                    WidgetType.QURAN_AUDIO -> {
-                        views.setTextViewText(R.id.widget_title, "القرآن الكريم بصوت")
-                        views.setTextViewText(R.id.widget_badge, "صوت مباشر 🔊")
+                    WidgetType.TV_QURAN_PLAYER -> {
+                        views.setTextViewText(R.id.widget_title, "tvQuran • القرآن الكريم")
+                        views.setTextViewText(R.id.widget_badge, "www.tvquran.com")
                         views.setTextViewText(R.id.widget_main_value, config.quranSurahName)
                         views.setTextViewText(
                             R.id.widget_sub_value,
-                            "القارئ: ${config.quranReciterName} • اضغط لتشغيل الصوت"
+                            "القارئ: ${config.quranReciterName} • اضغط للتشغيل"
                         )
                         views.setViewVisibility(R.id.widget_action_row, View.GONE)
                     }
