@@ -1,0 +1,145 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'نوع البناء (debug أو release)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: write
+
+jobs:
+  web-check:
+    name: فحص وبناء نسخة الويب
+    runs-on: ubuntu-latest
+    steps:
+      - name: سحب الكود
+        uses: actions/checkout@v4
+
+      - name: إعداد Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: تثبيت الحزم
+        run: npm ci
+
+      - name: فحص TypeScript
+        run: npm run lint
+
+      - name: بناء نسخة الإنتاج (dist)
+        run: npm run build
+
+      - name: رفع ملفات dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/
+          retention-days: 7
+
+  build-apk:
+    name: إعداد Android SDK وبناء وإصدار APK
+    runs-on: ubuntu-latest
+    needs: web-check
+    steps:
+      - name: سحب الكود
+        uses: actions/checkout@v4
+
+      - name: إعداد Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: إعداد Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: إعداد حزمة تطوير البرامج لنظام أندرويد (Android SDK)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: تخزين مؤقت لملفات Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: تثبيت حزم npm
+        run: npm ci
+
+      - name: تحديد نوع البناء (debug / release)
+        id: build_mode
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "mode=${{ inputs.build_type }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: تجهيز مفتاح التوقيع من GitHub Secrets (عند توفره)
+        id: signing
+        if: steps.build_mode.outputs.mode == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            echo "keystore_path=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: بناء ملف APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x ./scripts/build-apk.sh ./scripts/setup-android-sdk.sh
+          ./scripts/build-apk.sh "${{ steps.build_mode.outputs.mode }}"
+
+      - name: تنظيف مفتاح التوقيع المؤقت
+        if: always() && steps.signing.outputs.keystore_path != ''
+        run: rm -f "${{ steps.signing.outputs.keystore_path }}"
+
+      - name: رفع ملف APK كبند بناء (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: themat-studio-apk-${{ steps.build_mode.outputs.mode }}
+          path: |
+            release/*.apk
+            release/*.sha256
+          retention-days: 30
+
+      - name: إنشاء إصدار GitHub Release تلقائياً للوسوم (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.apk
+            release/*.sha256
+          generate_release_notes: true
