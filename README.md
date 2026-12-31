@@ -57,7 +57,7 @@ npm run build
 ## 1) إعداد حزمة تطوير البرامج لنظام أندرويد (Android SDK)
 
 ### المتطلبات المسبقة
-- **Java JDK 17**
+- **Java JDK 21** (متوافق مع Capacitor 7 و Android API 35)
 - **Node.js 20+**
 - `curl` و `unzip`
 

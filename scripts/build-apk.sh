@@ -22,60 +22,72 @@ APP_NAME="themat-studio"
 OUT_DIR="release"
 mkdir -p "${OUT_DIR}"
 
-echo "==> [1/5] فحص الأنواع وبناء نسخة الويب..."
+echo "==> [1/6] فحص الأنواع وبناء نسخة الويب..."
 npm run lint
 npm run build
 
-echo "==> [2/5] تجهيز مشروع أندرويد (Capacitor)..."
+echo "==> [2/6] تثبيت حزم Capacitor مؤقتاً (--no-save) لبناء أندرويد..."
+if [ ! -d "node_modules/@capacitor/core" ] || [ ! -d "node_modules/@capacitor/android" ] || [ ! -d "node_modules/@capacitor/cli" ]; then
+  npm install --no-save --no-audit --no-fund \
+    @capacitor/core@^7 \
+    @capacitor/android@^7 \
+    @capacitor/cli@^7
+fi
+
+echo "==> [3/6] تجهيز مشروع أندرويد (Capacitor)..."
 if [ ! -d "android" ]; then
-  npx --yes @capacitor/cli@^6 add android
+  npx cap add android
 fi
 
 # مزامنة ملف كتالوج الإصدارات gradle/libs.versions.toml داخل مجلد android/gradle
-mkdir -p android/gradle
-cp -f gradle/libs.versions.toml android/gradle/libs.versions.toml
+if [ -f "gradle/libs.versions.toml" ]; then
+  mkdir -p android/gradle
+  cp -f gradle/libs.versions.toml android/gradle/libs.versions.toml
+fi
 
-# نسخ ملف gradle.properties الأساسي إذا لم يكن موجوداً
-if [ -f gradle.properties ]; then
+# نسخ ملف gradle.properties الأساسي
+if [ -f "gradle.properties" ]; then
   cp -f gradle.properties android/gradle.properties
 fi
 
-# نسخ local.properties إذا تم إنشاؤه بواسطة scripts/setup-android-sdk.sh
-if [ -f local.properties ]; then
+# ضبط local.properties من الملف المحلي أو من متغير ANDROID_HOME / ANDROID_SDK_ROOT
+if [ -f "local.properties" ]; then
   cp -f local.properties android/local.properties
+elif [ -n "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]; then
+  printf "sdk.dir=%s\n" "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}" > android/local.properties
 fi
 
-echo "==> [3/5] مزامنة ملفات dist/ مع مشروع أندرويد..."
-npx --yes @capacitor/cli@^6 sync android
+echo "==> [4/6] مزامنة ملفات dist/ مع مشروع أندرويد..."
+npx cap sync android
 
-echo "==> [4/5] بناء حزمة APK (${MODE}) عبر Gradle..."
+echo "==> [5/6] بناء حزمة APK (${MODE}) عبر Gradle..."
 pushd android >/dev/null
 chmod +x ./gradlew
 
 if [[ "${MODE}" == "release" ]]; then
   if [[ -n "${ANDROID_KEYSTORE_PATH:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" && -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
-    ./gradlew assembleRelease \
+    ./gradlew assembleRelease --no-daemon --stacktrace \
       -Pandroid.injected.signing.store.file="${ANDROID_KEYSTORE_PATH}" \
       -Pandroid.injected.signing.store.password="${ANDROID_KEYSTORE_PASSWORD}" \
       -Pandroid.injected.signing.key.alias="${ANDROID_KEY_ALIAS}" \
       -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASSWORD}"
   else
     echo "تنبيه: لم تُضبط متغيرات التوقيع — سيتم بناء نسخة Release غير موقّعة (unsigned)."
-    ./gradlew assembleRelease
+    ./gradlew assembleRelease --no-daemon --stacktrace
   fi
 else
-  ./gradlew assembleDebug
+  ./gradlew assembleDebug --no-daemon --stacktrace
 fi
 popd >/dev/null
 
-echo "==> [5/5] نسخ ملف APK النهائي وحساب البصمة SHA-256..."
+echo "==> [6/6] نسخ ملف APK النهائي وحساب البصمة SHA-256..."
 APK_SOURCE="$(find "android/app/build/outputs/apk/${MODE}" -type f -name '*.apk' | head -n 1 || true)"
 if [[ -z "${APK_SOURCE}" ]]; then
   echo "لم يتم العثور على ملف APK في android/app/build/outputs/apk/${MODE}"
   exit 1
 fi
 
-VERSION="$(node -p "require('./package.json').version")"
+VERSION="$(node -e "const fs=require('node:fs'); console.log(JSON.parse(fs.readFileSync('package.json','utf8')).version)")"
 FINAL_APK="${OUT_DIR}/${APP_NAME}-v${VERSION}-${MODE}.apk"
 cp -f "${APK_SOURCE}" "${FINAL_APK}"
 
